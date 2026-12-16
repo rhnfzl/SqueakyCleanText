@@ -1,6 +1,11 @@
 """Shared test constants and fixtures."""
 
+import gc
+
+import pytest
+
 from sct.config import DEFAULT_TORCH_NER_MODELS, LANG_KEYS
+from sct.utils.ner import _LIVE_NER
 
 # Lightweight ONNX test model shared by all NER tests (never production 7GB models)
 TEST_NER_MODELS = {k: "protectai/bert-base-NER-onnx" for k in LANG_KEYS}
@@ -14,3 +19,12 @@ def pytest_collection_modifyitems(items):
         module = getattr(item, "module", None)
         if hasattr(module, "TEST_NER_MODELS") or hasattr(module, "TEST_TORCH_NER_MODELS"):
             item.add_marker("needs_model")
+
+
+@pytest.fixture(autouse=True)
+def _free_dropped_models():
+    """Collect a test's models right after it: cleaners sit in reference cycles, and each holds about 500 MB."""
+    before = len(_LIVE_NER)
+    yield
+    if len(_LIVE_NER) > before:
+        gc.collect()
