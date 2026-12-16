@@ -77,6 +77,7 @@ def _cleaner(**overrides):
     cfg = TextCleanerConfig(
         check_statistical_model_processing=True,
         ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+        onnx_intra_op_threads=1,  # parallel test workers already fill the CPUs
         **overrides,
     )
     return TextCleaner(cfg, include_entities=True)

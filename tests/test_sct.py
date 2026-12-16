@@ -1,9 +1,10 @@
 import asyncio
 import gc
+import re
 import unittest
 import string
 from types import MappingProxyType
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis.strategies import text, from_regex
 from faker import Faker
 from tests.helpers import assert_near_linear, bare_ner
@@ -41,6 +42,14 @@ Meet Dr. John Smith from Microsoft Corp. at 5th Avenue, New York on Jan 2024.
 <div class="test">Some HTML content with special chars: &amp; © ®</div>
 This text has some   extra   spaces and isolated l e t t e r s.
 """
+
+
+# EMAIL_REGEX with short repeats, so Hypothesis draws short addresses. Unbounded, it spent minutes on
+# oversized draws it then discarded. Each draw is still a full EMAIL_REGEX match; both local-part branches stay.
+SHORT_EMAIL_REGEX = re.compile(
+    constants.EMAIL_REGEX.pattern.replace("{64,}", "{64,70}").replace("{0,63}?", "{0,8}?").replace(")*", "){0,2}"),
+    constants.EMAIL_REGEX.flags,
+)
 
 
 class TextCleanerTest(unittest.TestCase):
@@ -86,8 +95,14 @@ class TextCleanerTest(unittest.TestCase):
 
     # Derandomized: Hypothesis can replay draws from this regex inconsistently, which fails with no wrong output.
     @settings(deadline=None, derandomize=True)
-    @given(from_regex(constants.EMAIL_REGEX, fullmatch=True))
+    @given(from_regex(SHORT_EMAIL_REGEX, fullmatch=True))
+    # Sizes the short generator no longer reaches: long local parts, many labels, a long host.
+    @example("a" * 40 + "@example.com")
+    @example("a" * 100 + "@example.com")
+    @example("a@" + "b." * 7 + "com")
+    @example("a@" + "b" * 334 + ".com")
     def test_email_regex(self, rx):
+        self.assertIsNotNone(constants.EMAIL_REGEX.fullmatch(rx))
         self.assertEqual("", self.ProcessContacts.replace_emails_with_fn(rx, lambda _: ""))
 
     # The alternation is leftmost-first, so an earlier alternative may take only
