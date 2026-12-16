@@ -22,7 +22,7 @@ Use `max_workers` for document concurrency; the deprecated `batch_size` keyword 
 Empty or whitespace-only input returns `ProcessResult("", "", None)` with the `empty_input` warning,
 and a non-string item or a non-empty plain `str` for `texts` raises `ValueError`. With NER on and `ner_batch_size > 1`, the steps before
 NER run per document in threads, then one NER call batches the chunks of all documents; a chunk that
-appears more than once runs through the models once (`presidio_gliner` still reads every document).
+appears more than once runs through the models once (`presidio_gliner` and unified processing still read every document).
 
 With unified processing, `contexts` contains one `DetectionContext` per input, in input order.
 An explicit context requires unified processing. The configuration and each context are immutable.

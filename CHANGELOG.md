@@ -16,7 +16,7 @@ This release has no breaking API changes.
 
 - Unified processing loads the built-in NER models once per cleaner in each process. Before, every worker thread of every `process_batch` and `aprocess_batch` call loaded its own copy and dropped it afterwards. `process_json` with `json_key_cleaning="pii_ner"` reuses them too. Detectors you register still get one instance per worker thread.
 - With the `torch`, `ensemble_torch` and `presidio_gliner` backends, unified worker threads take turns on the shared models.
-- `process_batch` sends each distinct NER window through a model route once per batch, with `ner_batch_size` above 1 (default 8) and any backend except `presidio_gliner`. Reversible maps and synthetic values stay separate for each document.
+- In the default `legacy` mode, `process_batch` sends each distinct NER window through a model route once per batch, with `ner_batch_size` above 1 (default 8) and any backend except `presidio_gliner`. Reversible maps and synthetic values stay separate for each document.
 
 Times are medians on a 16-core Apple laptop CPU with the default models.
 

@@ -165,7 +165,9 @@ class UnifiedProcessor:
                 own.set_result(registry.create(spec, cfg))
             except BaseException as error:
                 del self._ner[pid]  # threads already waiting get this error; a later call tries again
-                own.set_exception(error)
+                # A signal such as Ctrl-C is meant for this thread only.
+                own.set_exception(error if isinstance(error, Exception) else DetectorUnavailable('NER load interrupted'))
+                raise
         return shared.result()
 
     def _detectors(self, *, skip_ner=False, indices=None):

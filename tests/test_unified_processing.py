@@ -621,6 +621,34 @@ def test_waiting_workers_get_a_failed_ner_load_without_repeating_it(monkeypatch)
     assert cleaner.process('Alice').lm_text == '<PERSON>'  # a later call tries again
 
 
+def test_an_interrupted_ner_load_does_not_interrupt_waiting_threads(monkeypatch):
+    from sct.detectors import DetectorUnavailable
+    from sct.utils import ner
+    loading, waiting, errors = threading.Event(), threading.Event(), []
+
+    def interrupted(cfg):
+        loading.set()
+        assert waiting.wait(5)
+        time.sleep(.1)  # let the second thread reach the shared load
+        raise KeyboardInterrupt
+    monkeypatch.setattr(ner, 'GeneralNER', interrupted)
+    cleaner = _ner_cleaner()
+
+    def wait_for_load():
+        assert loading.wait(5)
+        waiting.set()
+        try:
+            cleaner.process('Alice')
+        except BaseException as error:
+            errors.append(type(error))
+    thread = threading.Thread(target=wait_for_load)
+    thread.start()
+    with pytest.raises(KeyboardInterrupt):
+        cleaner.process('Alice')
+    thread.join(5)
+    assert errors == [DetectorUnavailable]
+
+
 def test_options_on_a_second_ner_spec_are_still_rejected(monkeypatch):
     _fake_ner(monkeypatch)
     cleaner = _ner_cleaner(detector_specs=(DetectorSpec('builtin_ner'), DetectorSpec('builtin_ner', {'threshold': .5})))
