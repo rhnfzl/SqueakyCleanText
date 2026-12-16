@@ -5180,7 +5180,7 @@ requires-dist = [
     { name = "spacy", marker = "extra == 'corpus'", specifier = "==3.8.16" },
     { name = "squeakycleantext", extras = ["gliner", "gliner2", "torch"], marker = "extra == 'all-ner'" },
     { name = "stop-words", specifier = ">=2025.11.4" },
-    { name = "tokenizers", specifier = ">=0.22.2" },
+    { name = "tokenizers", specifier = ">=0.22.2,<1" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.6.0" },
     { name = "transformers", marker = "extra == 'torch'", specifier = ">=5.0" },
     { name = "unidecode", specifier = ">=1.4" },
