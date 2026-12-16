@@ -350,6 +350,8 @@ class TextCleaner:
         if view.cfg.pii_processing == "unified":
             from sct.unified import UnifiedProcessor
             view._unified = UnifiedProcessor(view)
+            if self._unified is not None:
+                view._unified.share_ner(self._unified)
         return view
 
     def _normalising_steps(self):

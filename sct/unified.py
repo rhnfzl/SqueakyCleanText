@@ -1,6 +1,7 @@
 """Collect findings on one text stage, then protect their resolved spans once."""
 from __future__ import annotations
 
+from concurrent.futures import Future
 from dataclasses import asdict, dataclass, field, replace
 import os
 import re
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from sct.coordinates import Projection, SourceMap
 from sct.detector_windows import detect_with_chunking
-from sct.detectors import DetectorCapabilities, DetectorSpec, DetectorUnavailable
+from sct.detectors import Detector, DetectorCapabilities, DetectorSpec, DetectorUnavailable
 from sct.detectors_builtin import BuiltinNERDetector, BuiltinRegexDetector
 from sct.findings import Detection, DetectionContext
 from sct.html_fragment import fragment_edits
@@ -136,16 +137,36 @@ def _resolve(decisions: tuple[FindingDecision, ...],
 
 
 class UnifiedProcessor:
-    """Keep provider instances on the process and thread that created them."""
+    """Keep provider instances on the process and thread that created them; threads share the built-in NER models."""
 
     def __init__(self, cleaner: TextCleaner):
         self.cleaner = cleaner
         self._local = threading.local()
+        # Keyed by process id: a forked child loads its own models and never waits for a load of its parent.
+        self._ner: dict[int, Future[Detector]] = {}
         self.policy = cleaner._unified_policy or UnifiedPrivacyPolicy('default', '1', {})
         self.routing = RoutingPolicy(cleaner.cfg, unified_policy=self.policy)
         self.specs = (cleaner.cfg.routing_fast_specs + cleaner.cfg.routing_full_specs) or cleaner.cfg.detector_specs or (
             (DetectorSpec('builtin_regex'), DetectorSpec('builtin_ner')) if cleaner.cfg.check_ner_process
             else (DetectorSpec('builtin_regex'),))
+
+    def share_ner(self, other: UnifiedProcessor) -> None:
+        """Use the NER models of *other*, whose config has the same NER fields."""
+        self._ner = other._ner
+
+    def _create(self, spec: DetectorSpec) -> Detector:
+        registry, cfg = self.cleaner._detector_registry, self.cleaner.cfg
+        if spec.name != 'builtin_ner' or spec.options:  # create() rejects NER options
+            return registry.create(spec, cfg)
+        pid, own = os.getpid(), Future[Detector]()
+        shared = self._ner.setdefault(pid, own)
+        if shared is own:
+            try:
+                own.set_result(registry.create(spec, cfg))
+            except BaseException as error:
+                del self._ner[pid]  # threads already waiting get this error; a later call tries again
+                own.set_exception(error)
+        return shared.result()
 
     def _detectors(self, *, skip_ner=False, indices=None):
         if getattr(self._local, 'pid', None) != os.getpid():
@@ -158,7 +179,7 @@ class UnifiedProcessor:
                 continue
             try:
                 if index not in self._local.detectors:
-                    self._local.detectors[index] = self.cleaner._detector_registry.create(spec, self.cleaner.cfg)
+                    self._local.detectors[index] = self._create(spec)
             except DetectorUnavailable:
                 raise DetectorUnavailable("Selected detector unavailable; check dependencies and network permission") from None
             except Exception:

@@ -2,7 +2,9 @@
 import asyncio
 from dataclasses import replace
 import json
+import os
 import threading
+import time
 
 import pytest
 
@@ -535,3 +537,118 @@ def test_private_render_isolation_preserves_disjoint_source_cover():
     assert edit.source_projection.mapping_quality == 'covering'
     assert [(r.start, r.end) for r in edit.source_projection.ranges] == [(2, 8), (11, 18)]
     assert edit.source_isolated
+
+
+def _fake_ner(monkeypatch):
+    """Replace the NER class; return the instances built and the highest number of analyze() calls at once."""
+    from sct.utils import ner
+    built, running, peak, guard = [], [0], [0], threading.Lock()
+
+    class FakeNER:
+        def __init__(self, cfg):
+            self.cfg = cfg
+            time.sleep(.02)  # a load slow enough for every worker to ask for the models meanwhile
+            built.append(self)
+
+        def analyze(self, text, *, language, context, split=None):
+            with guard:
+                running[0] += 1
+                peak[0] = max(peak[0], running[0])
+            time.sleep(.02)
+            with guard:
+                running[0] -= 1
+            start = text.find('Alice')
+            return (Detection('PERSON', start, start + 5, 'builtin_ner', .9, 'canonical'),) if start >= 0 else ()
+
+    monkeypatch.setattr(ner, 'GeneralNER', FakeNER)
+    return built, peak
+
+
+def _ner_cleaner(**kwargs):
+    return TextCleaner(config(check_ner_process=True, allow_network_detectors=True, **kwargs))
+
+
+def test_batches_share_one_set_of_ner_models(monkeypatch):
+    built, peak = _fake_ner(monkeypatch)
+    cleaner = _ner_cleaner()
+    texts = [f'{i} Alice' for i in range(8)]
+    for _ in range(2):
+        assert [r.lm_text for r in cleaner.process_batch(texts, max_workers=4)] == [f'{i} <PERSON>' for i in range(8)]
+    assert len(built) == 1
+    assert peak[0] > 1  # ONNX sessions run side by side
+
+
+def test_shared_torch_ner_analyzes_one_text_at_a_time(monkeypatch):
+    built, peak = _fake_ner(monkeypatch)
+    _ner_cleaner(ner_backend='torch').process_batch(['Alice'] * 6, max_workers=3)
+    assert (len(built), peak[0]) == (1, 1)
+
+
+def test_a_forked_process_builds_its_own_ner_models(monkeypatch):
+    built, _ = _fake_ner(monkeypatch)
+    cleaner = _ner_cleaner()
+    cleaner.process('Alice')
+    monkeypatch.setattr('sct.unified.os.getpid', lambda pid=os.getpid(): pid + 1)
+    cleaner.process('Alice')
+    assert len(built) == 2
+
+
+def test_json_key_cleaning_reuses_the_loaded_ner_models(monkeypatch):
+    from sct.adapters import process_json
+    built, _ = _fake_ner(monkeypatch)
+    cleaner = _ner_cleaner(json_key_cleaning='pii_ner')
+    for _ in range(2):
+        assert process_json(cleaner, {'Alice': 'Alice'}).value == {'<PERSON>': '<PERSON>'}
+    assert len(built) == 1
+
+
+def test_waiting_workers_get_a_failed_ner_load_without_repeating_it(monkeypatch):
+    from sct.detectors import DetectorUnavailable
+    from sct.utils import ner
+    loads = []
+
+    def fail(cfg):
+        loads.append(1)
+        time.sleep(.1)
+        raise ner.ModelLoadError('offline')
+    with monkeypatch.context() as patch:
+        patch.setattr(ner, 'GeneralNER', fail)
+        cleaner = _ner_cleaner()
+        with pytest.raises(DetectorUnavailable):
+            cleaner.process_batch(['Alice'] * 8, max_workers=8)
+    assert len(loads) < 4  # 8 when each worker repeats the load
+    _fake_ner(monkeypatch)
+    assert cleaner.process('Alice').lm_text == '<PERSON>'  # a later call tries again
+
+
+def test_options_on_a_second_ner_spec_are_still_rejected(monkeypatch):
+    _fake_ner(monkeypatch)
+    cleaner = _ner_cleaner(detector_specs=(DetectorSpec('builtin_ner'), DetectorSpec('builtin_ner', {'threshold': .5})))
+    with pytest.raises(ValueError, match='could not initialize'):
+        cleaner.process('Alice')
+
+
+def test_a_chunker_may_call_the_cleaner_from_other_threads_with_torch_ner():
+    from types import SimpleNamespace
+    from sct.detectors_builtin import BuiltinNERDetector
+    counted = []
+
+    class SplittingNER:
+        cfg = TextCleanerConfig(ner_backend='torch')
+
+        def analyze(self, text, *, language, context, split=None):
+            if split is not None:
+                split(10, lambda value: counted.append(detector._lock.locked()) or len(value))
+            return ()
+    detector = BuiltinNERDetector(SplittingNER())
+
+    def split(budget, count):
+        count('Alice')
+        nested = threading.Thread(target=detector.detect, args=('Bob',), daemon=True,
+                                  kwargs=dict(language=None, context=DetectionContext()))
+        nested.start()
+        nested.join(5)
+        assert not nested.is_alive(), 'the nested call waits for the lock its caller holds'
+        return SimpleNamespace()
+    detector.detect_with_chunker('Alice', language=None, context=DetectionContext(), split=split)
+    assert counted == [True]  # counting reads the shared tokenizer, so it takes the lock
