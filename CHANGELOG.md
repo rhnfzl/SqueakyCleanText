@@ -2,6 +2,18 @@
 
 Benchmark scores below use open datasets credited in [benchmarks/DATASET_CREDITS.md](https://github.com/rhnfzl/SqueakyCleanText/blob/main/benchmarks/DATASET_CREDITS.md).
 
+## 0.13.4 - 2026-12-16
+
+New installs can load the named entity models again.
+Version 1.0.0 of the `tokenizers` package removed methods that SCT uses, so a new install of SCT failed when it loaded a model.
+This version installs a compatible `tokenizers` release.
+If you must stay on an older SCT version, install `tokenizers<1` next to it.
+This release has no breaking API changes and no other changes.
+
+### Fixed
+
+- Require `tokenizers>=0.22.2,<1`. Support for `tokenizers` 1.x needs code changes and is not part of this release.
+
 ## 0.13.3 - 2026-12-16
 
 **Much faster batches in two cases, with the same results.**
