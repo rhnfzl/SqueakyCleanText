@@ -2,7 +2,23 @@
 
 Benchmark scores below use open datasets credited in [benchmarks/DATASET_CREDITS.md](https://github.com/rhnfzl/SqueakyCleanText/blob/main/benchmarks/DATASET_CREDITS.md).
 
-## Unreleased
+## 0.13.3 - 2026-12-16
+
+**Much faster batches in two cases, with the same results.**
+Unified processing with named entity detection no longer loads the models again for every batch.
+In our test, a batch of 8 short texts went from 5.3 to 0.2 seconds, and 64 texts from 24 to 2.3 seconds.
+The default mode now reads repeated text once per batch.
+A 400-row batch with 12 different texts ran about 4 times faster; batches with no repeats run at the same speed.
+A cleaner in unified mode now keeps its models in memory between batches, as the default mode does.
+This release has no breaking API changes.
+
+### Changed
+
+- Unified processing loads the built-in NER models once per cleaner in each process. Before, every worker thread of every `process_batch` and `aprocess_batch` call loaded its own copy and dropped it afterwards. `process_json` with `json_key_cleaning="pii_ner"` reuses them too. Detectors you register still get one instance per worker thread.
+- With the `torch`, `ensemble_torch` and `presidio_gliner` backends, unified worker threads take turns on the shared models.
+- In the default `legacy` mode, `process_batch` sends each distinct NER window through a model route once per batch, with `ner_batch_size` above 1 (default 8) and any backend except `presidio_gliner`. Reversible maps and synthetic values stay separate for each document.
+
+Times are medians on a 16-core Apple laptop CPU with the default models.
 
 ## 0.13.2 - 2026-11-25
 

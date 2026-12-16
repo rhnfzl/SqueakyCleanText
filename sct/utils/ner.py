@@ -660,7 +660,7 @@ class GeneralNER:
     ) -> list[NERProcessingResult]:
         """``ner_process_detailed`` for many documents, batching model calls across them.
 
-        Windows of all documents go through each model in calls of up to
+        Distinct windows of all documents go through each model in calls of up to
         ``ner_batch_size`` windows; replacement then runs per document exactly as
         in ``ner_process_detailed``. *synthetic_caches* carries each document's
         replacements from earlier cleaning stages into entity replacement.
@@ -688,7 +688,18 @@ class GeneralNER:
         flat_languages = [
             languages[i] for i, windows in enumerate(doc_windows) for _ in windows
         ]
-        flat_results = self._detect(flat_windows, flat_languages, positional_tags, max_workers)
+        # Results depend only on a window's text and model route, so a repeated window runs once.
+        rows = [
+            (window, tuple(self._window_keys(language) or ()))
+            for window, language in zip(flat_windows, flat_languages)
+        ]
+        unique: dict[tuple, str | None] = {}
+        for row, language in zip(rows, flat_languages):
+            unique.setdefault(row, language)
+        detected = dict(zip(unique, self._detect(
+            [window for window, _ in unique], list(unique.values()), positional_tags, max_workers,
+        )))
+        flat_results = [detected[row] for row in rows]
 
         results = []
         offset = 0

@@ -8,6 +8,7 @@ import pytest
 from tests.helpers import gliner_ner, set_cfg, windows_for
 from sct.config import TextCleanerConfig
 from sct.sct import TextCleaner
+from sct.utils.anonymization_map import AnonymizationMap
 from sct.utils.gliner_adapter import GLiNERAdapter
 from sct.utils.ner import GeneralNER, ModelLoadError
 from tests.conftest import TEST_NER_MODELS, TEST_NER_REVISIONS
@@ -231,3 +232,39 @@ def test_synthetic_value_shared_between_regex_and_ner_stages(monkeypatch):
         outputs.append(cleaner.process(text).lm_text)
     assert "2025550147" not in outputs[1]
     assert outputs[1] == outputs[0]
+
+
+def _spy_windows(ner, monkeypatch):
+    """Record the windows of each model call that *ner* makes."""
+    calls, detect = [], ner._detect
+
+    def spy(chunks, *args, **kwargs):
+        calls.append(list(chunks))
+        return detect(chunks, *args, **kwargs)
+    monkeypatch.setattr(ner, "_detect", spy)
+    return calls
+
+
+def test_repeated_windows_reach_the_models_once(monkeypatch):
+    ner = gliner_ner()
+    calls = _spy_windows(ner, monkeypatch)
+    texts = ["王小明 called", "nothing here", "王小明 called", "王小明 called"]
+    results = ner.ner_process_batch_detailed(texts, ["ENGLISH"] * 4)
+    assert calls == [["王小明 called", "nothing here"]]
+    assert [r.text for r in results] == ["<PERSON> called", "nothing here", "<PERSON> called", "<PERSON> called"]
+
+
+def test_repeated_windows_keep_one_call_per_model_route(monkeypatch):
+    ner = gliner_ner()
+    monkeypatch.setattr(ner, "_window_keys", {"DUTCH": ["DUTCH"], "POLISH": ["ENGLISH"], "CZECH": ["ENGLISH"]}.get)
+    calls = _spy_windows(ner, monkeypatch)
+    ner.ner_process_batch_detailed(["王小明"] * 3, ["DUTCH", "POLISH", "CZECH"])
+    assert calls == [["王小明", "王小明"]]  # the two languages on one route share their window
+
+
+def test_repeated_rows_keep_their_own_reversible_map():
+    ner = gliner_ner(mode="reversible")
+    maps = [AnonymizationMap() for _ in range(3)]
+    results = ner.ner_process_batch_detailed(["王小明 called"] * 3, ["ENGLISH"] * 3, anon_maps=maps)
+    assert [m.deanonymize(r.text) for m, r in zip(maps, results)] == ["王小明 called"] * 3
+    assert [len(m.entries) for m in maps] == [1, 1, 1]

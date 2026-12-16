@@ -1,6 +1,9 @@
 """Native detectors share legacy matching decisions without emitting replacements."""
 
-from sct.config import GLINER_BACKENDS, TOKEN_MODEL_BACKENDS, TextCleanerConfig
+from contextlib import nullcontext
+import threading
+
+from sct.config import GLINER_BACKENDS, ONNX_BACKENDS, TOKEN_MODEL_BACKENDS, TextCleanerConfig
 from sct.detectors import DetectorCapabilities
 from sct.findings import Detection, DetectionContext
 from sct.utils import constants, contact, normtext
@@ -79,10 +82,13 @@ class BuiltinRegexDetector:
 
 
 class BuiltinNERDetector:
-    """Expose an existing process-owned NER instance through the detector interface."""
+    """Expose an existing process-owned NER instance through the detector interface, for any number of threads."""
 
     def __init__(self, ner: GeneralNER):
         self._ner = ner
+        # ONNX sessions and their tokenizers run side by side and GeneralNER locks GLiNER itself; a torch
+        # tokenizer or a Presidio analyzer has no such guarantee, so those take one text at a time.
+        self._lock = None if ner.cfg.ner_backend in ONNX_BACKENDS | {'gliner'} else threading.Lock()
         from sct.utils.ner_spans import ENTITY_TYPE_MAP
         cfg = ner.cfg
         labels = list(cfg.positional_tags) if cfg.ner_backend in TOKEN_MODEL_BACKENDS else []
@@ -108,7 +114,8 @@ class BuiltinNERDetector:
         return self._capabilities
 
     def detect(self, text: str, *, language: str | None, context: DetectionContext) -> tuple[Detection, ...]:
-        return self._ner.analyze(text, language=language, context=context)
+        with self._lock or nullcontext():
+            return self._ner.analyze(text, language=language, context=context)
 
     @property
     def supports_custom_chunking(self) -> bool:
@@ -116,4 +123,19 @@ class BuiltinNERDetector:
 
     def detect_with_chunker(self, text: str, *, language: str | None, context: DetectionContext,
                             split: ChunkSplit) -> tuple[Detection, ...]:
-        return self._ner.analyze(text, language=language, context=context, split=split)
+        lock = self._lock
+        if lock is None:
+            return self._ner.analyze(text, language=language, context=context, split=split)
+
+        def unlocked_split(budget, count):
+            # The chunker is user code that may call this cleaner from other threads: only its token counts lock.
+            def locked_count(value):
+                with lock:
+                    return count(value)
+            lock.release()
+            try:
+                return split(budget, locked_count)
+            finally:
+                lock.acquire()
+        with lock:
+            return self._ner.analyze(text, language=language, context=context, split=unlocked_split)

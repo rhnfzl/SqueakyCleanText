@@ -21,7 +21,8 @@ Processes multiple texts using thread-parallel execution. Each result follows th
 Use `max_workers` for document concurrency; the deprecated `batch_size` keyword is removed.
 Empty or whitespace-only input returns `ProcessResult("", "", None)` with the `empty_input` warning,
 and a non-string item or a non-empty plain `str` for `texts` raises `ValueError`. With NER on and `ner_batch_size > 1`, the steps before
-NER run per document in threads, then one NER call batches the chunks of all documents.
+NER run per document in threads, then one NER call batches the chunks of all documents; a chunk that
+appears more than once runs through the models once (`presidio_gliner` and unified processing still read every document).
 
 With unified processing, `contexts` contains one `DetectionContext` per input, in input order.
 An explicit context requires unified processing. The configuration and each context are immutable.
@@ -52,7 +53,8 @@ cleaner.warmup(['ENGLISH', 'DUTCH'])  # or warmup() for all supported languages
 ```
 
 Unified processing rejects `warmup()` with `ValueError`.
-Its detector providers belong to each worker, so warming one thread cannot initialize providers created by later batch threads.
+The built-in NER models load on first use, once per cleaner in each process, and later calls reuse them.
+Other detector providers belong to each worker, so warming one thread cannot initialize providers created by later batch threads.
 Prepare and validate the selected model artifacts before starting the application.
 Unified workers still initialize their providers on first use; this method does not remove that startup cost.
 Legacy model load failures produce a warning and remain possible on first use.
