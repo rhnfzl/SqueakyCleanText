@@ -112,7 +112,10 @@ jobs:
         # Python 3.14 already defaults to this line coverage engine.
         COVERAGE_CORE: sysmon
       run: |
-        .venv/bin/pytest tests/ --cov=sct --cov-report=xml --cov-fail-under=85 -v -rs --durations=20
+        # loadfile keeps each file on one worker, so module fixtures are built once. The default reorder
+        # starts the files with the largest models together, which needs more of the runner's 16 GB.
+        .venv/bin/pytest tests/ -n 4 --dist loadfile --no-loadscope-reorder --max-worker-restart=0 \
+          --cov=sct --cov-report=xml --cov-fail-under=85 -v -rs --durations=20
 
     # A later release can read this successful step through the Actions API.
     - name: Tested PR ${{ github.event.pull_request.number }} tree ${{ steps.tested-tree.outputs.sha }}

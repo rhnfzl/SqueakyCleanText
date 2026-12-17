@@ -16,15 +16,16 @@ from sct.utils.ner import GeneralNER, _LoadedTokenModel
 def assert_near_linear(run, make, n, factor=8, repeats=3):
     """Fail when ``run(make(n))`` grows faster than linear from size ``n // factor`` to ``n``.
 
-    Compares best-of-*repeats* times, so runner load cancels out. The limit is three times the
-    linear ratio, well below the quadratic ``factor ** 2``; tiny runs count as 5 ms against timer noise.
+    Compares best-of-*repeats* CPU times, so waiting for a core on a loaded runner does not count.
+    The limit is three times the linear ratio, well below the quadratic ``factor ** 2``; tiny runs
+    count as 5 ms against timer noise.
     """
     def best(size):
         data, fastest = make(size), float("inf")
         for _ in range(repeats):
-            start = time.perf_counter()
+            start = time.process_time()
             run(data)
-            fastest = min(fastest, time.perf_counter() - start)
+            fastest = min(fastest, time.process_time() - start)
         return fastest
 
     small, large = best(n // factor), best(n)

@@ -920,11 +920,12 @@ def _shrink_all(case, still_fails):
 
 
 def _seconds(cl, text):
+    """Best-of-two CPU time: wall time also counts waiting for a core, which fails under parallel tests."""
     best = float("inf")
     for _ in range(2):
-        start = time.perf_counter()
+        start = time.process_time()
         cl.process(text)
-        best = min(best, time.perf_counter() - start)
+        best = min(best, time.process_time() - start)
     return best
 
 

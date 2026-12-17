@@ -42,6 +42,15 @@ def frozen_context(tmp_path, monkeypatch):
                    for name in ('onnxruntime', 'tokenizers', 'numpy', 'lingua-language-detector', 'huggingface-hub', 'onnx')})
     monkeypatch.setattr(routing, 'runtime_identity', lambda: deepcopy(runtime))
     monkeypatch.setattr(routing, 'require_runtime', lambda: None)
+    real_score, scored = routing.score, {}
+    def score_once(records, predictions, *, count_view='full'):
+        """Every policy here saves the same predictions, so score each distinct input once."""
+        key = json.dumps([records, predictions, count_view])
+        if key not in scored:
+            scored[key] = real_score(records, predictions, count_view=count_view)
+            assert json.dumps([records, predictions, count_view]) == key, 'score changed its inputs'
+        return deepcopy(scored[key])
+    monkeypatch.setattr(routing, 'score', score_once)
     calibrations = dict(schema_version=2, default_policy='always_run', model_identities=routing.MODELS,
         calibrations={c['id']: dict(routing.configuration(c).routing_calibration) for c in routing.candidate_grid()})
     routing.save(context.path('calibrations'), calibrations)

@@ -55,9 +55,15 @@ def test_onnx_batch_runs_once_per_slice(onnx_ner, monkeypatch):
     chunks = windows_for(onnx_ner, text)
     assert len(chunks) >= 5
     keys = onnx_ner._get_ensemble_keys('ENGLISH')
-    onnx_ner.ner_process_detailed(text, TAGS, 0.85, 'ENGLISH')
+    batched = onnx_ner.ner_process_detailed(text, TAGS, 0.85, 'ENGLISH')
     # 0.7.1 ran one session per chunk per key: len(keys) * len(chunks)
     assert counter.runs == len(keys) * math.ceil(len(chunks) / 4)
+    # Full-length windows give the same entities alone and in a batch.
+    monkeypatch.setattr(onnx_ner, 'cfg', replace(onnx_ner.cfg, ner_batch_size=1))
+    single = onnx_ner.ner_process_detailed(text, TAGS, 0.85, 'ENGLISH')
+    assert batched.text == single.text != text
+    assert [(f.entity.entity_type, f.entity.start, f.entity.end) for f in batched.findings] == \
+           [(f.entity.entity_type, f.entity.start, f.entity.end) for f in single.findings]
 
 
 def test_onnx_padded_batch_matches_unbatched(onnx_ner):
@@ -78,6 +84,7 @@ def _cleaner(**overrides):
     cfg = TextCleanerConfig(
         check_statistical_model_processing=True,
         ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+        onnx_intra_op_threads=1,  # parallel test workers already fill the CPUs
         **overrides,
     )
     return TextCleaner(cfg, include_entities=True)
@@ -91,14 +98,35 @@ def _summary(result):
     )
 
 
-def test_process_batch_same_output_for_any_ner_batch_size():
-    expected = [_summary(r) for r in _cleaner(ner_batch_size=1).process_batch(DOCS)]
-    assert any(row[3] for row in expected)  # the test model finds entities
+def test_process_batch_same_output_for_any_ner_batch_size(monkeypatch):
+    people = ["John Smith", "Angela Merkel", "Barack Obama", "Marie Curie", "Pieter Jansen"]
+    places = ["Berlin", "Paris", "London", "Utrecht"]
+    pairs = [(person, place) for person in people for place in places]
+    docs = [DOCS[0]] + [doc for doc in DOCS if len(doc) < 100] + [  # the first document repeats
+        " ".join(f"{person} worked in {place} for many years." for person, place in pairs),
+        " ".join(f"{person} reist morgen met de trein naar {place}." for person, place in pairs),
+    ]
+
+    def cleaner_for(size):
+        # Propagation would fill in names from another window and hide one that got lost.
+        cleaner = _cleaner(ner_batch_size=size, ner_propagate_masked=False)
+        # Short windows: the long documents split into many, at a fraction of the tokens of full ones.
+        cleaner.GeneralNER.min_token_length = 40
+        pipe = cleaner.GeneralNER._loaded_models['ENGLISH'].pipeline
+        counter = _CountingSession(pipe._session)
+        monkeypatch.setattr(pipe, '_session', counter)
+        return cleaner, counter
+
+    expected = [_summary(r) for r in cleaner_for(1)[0].process_batch(docs)]
+    assert all(row[3] for row in expected)  # the test model finds entities in every document
+    runs = {}
     for size in (8, 32):
-        cleaner = _cleaner(ner_batch_size=size)
-        assert [_summary(r) for r in cleaner.process_batch(DOCS)] == expected
-        assert [_summary(r) for r in cleaner.process_batch(DOCS, max_workers=1)] == expected
-        assert [_summary(cleaner.process(d)) for d in DOCS] == expected
+        cleaner, counter = cleaner_for(size)
+        assert [_summary(r) for r in cleaner.process_batch(docs)] == expected
+        runs[size] = counter.runs
+        assert [_summary(r) for r in cleaner.process_batch(docs, max_workers=1)] == expected
+        assert [_summary(cleaner.process(d)) for d in docs] == expected
+    assert runs[8] > runs[32]  # distinct windows fill several batches of 8
 
 
 def test_reversible_maps_stay_per_document_under_batching():
