@@ -248,17 +248,18 @@ class ONNXNERPipeline:
     def _token_predictions(self, encoding, scores: np.ndarray) -> list[dict]:
         """Per-token predictions (skip special tokens and "O" labels)."""
         pre_entities = []
-        for idx in range(len(scores)):
-            if encoding.special_tokens_mask[idx]:
+        # Each read of a tokenizers.Encoding attribute builds a new list of the whole window.
+        special_tokens_mask, offsets = encoding.special_tokens_mask, encoding.offsets
+        for idx, label_id in enumerate(scores.argmax(axis=-1).tolist()):
+            if special_tokens_mask[idx]:
                 continue
 
-            label_id = int(np.argmax(scores[idx]))
             label = self._id2label[label_id]
             if label == 'O':
                 continue
 
             token_score = float(scores[idx][label_id])
-            start, end = encoding.offsets[idx]
+            start, end = offsets[idx]
 
             if '-' in label:
                 bio_prefix, entity_type = label.split('-', 1)
