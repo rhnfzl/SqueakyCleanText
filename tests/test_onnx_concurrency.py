@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from tests.helpers import gliner_ner
+from tests.helpers import gliner_ner, windows_for
 from sct.config import TextCleanerConfig
 from sct.utils import ner as ner_module
 from sct.utils.ner import GeneralNER
@@ -24,7 +24,7 @@ def _texts():
     for i in range(16):
         base = f"{NAMES[i % 4]} met the board of Siemens in {PLACES[(i + 1) % 4]} on day {i}. "
         # every fourth text is long enough to be chunked
-        texts.append(base * (60 if i % 4 == 0 else 1))
+        texts.append(base * (8 if i % 4 == 0 else 1))
     return texts
 
 
@@ -34,12 +34,14 @@ def _key(result):
 
 @pytest.fixture(scope="module")
 def onnx_ner():
-    return GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS))
+    return GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+                                        onnx_intra_op_threads=1))  # parallel test workers already fill the CPUs
 
 
-def test_onnx_threaded_matches_sequential_and_takes_no_lock(onnx_ner):
+def test_onnx_threaded_matches_sequential_and_takes_no_lock(onnx_ner, monkeypatch):
+    monkeypatch.setattr(onnx_ner, 'min_token_length', 40)  # short windows: as many model calls, a fraction of the tokens
     texts = _texts()
-    assert len(texts[0]) > 4 * onnx_ner.min_token_length  # well over one chunk
+    assert len(windows_for(onnx_ner, texts[0])) >= 3  # chunked
 
     def run(text):
         return _key(onnx_ner.ner_process_detailed(text, TAGS, 0.85, 'ENGLISH'))

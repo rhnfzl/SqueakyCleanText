@@ -1,7 +1,6 @@
 """
 Comprehensive text cleaning and preprocessing pipeline.
 """
-import asyncio
 import copy
 import logging
 import os
@@ -810,6 +809,7 @@ class TextCleaner:
         Runs process_batch in a thread-pool executor so it doesn't block the event loop.
         *max_workers* is the maximum number of worker threads, as in process_batch.
         """
+        import asyncio  # here, so that import sct does not load it
         loop = asyncio.get_running_loop()
         call = partial(self.process_batch, texts, max_workers)
         if contexts is not None:

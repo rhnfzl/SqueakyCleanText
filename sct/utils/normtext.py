@@ -244,6 +244,8 @@ def unescape_markup(text: str, protect: Callable[[str], str] = lambda value: val
 
 def fold_styled(text: str) -> str:
     """Fold styled/compatibility letters, digits and in-run URL punctuation to ASCII."""
+    if text.isascii():  # no table below holds an ASCII character, so the scans would change nothing
+        return text
     text = _INVISIBLE_REGEX.sub(_drop_invisible, text.translate(_STYLED_ALNUM))
     text = _CIRCLED_RUN_REGEX.sub(_fold_circled_run, text)
     text = _STYLED_JOINER_REGEX.sub(lambda m: unicodedata.normalize('NFKC', m.group()), text)
