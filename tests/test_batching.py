@@ -5,12 +5,12 @@ from dataclasses import replace
 
 import pytest
 
-from tests.helpers import gliner_ner, set_cfg, windows_for
+from tests.helpers import FakeRunDetector, gliner_ner, set_cfg, windows_for, word_tokenizer
 from sct.config import TextCleanerConfig
 from sct.sct import TextCleaner
 from sct.utils.anonymization_map import AnonymizationMap
 from sct.utils.gliner_adapter import GLiNERAdapter
-from sct.utils.ner import GeneralNER, ModelLoadError
+from sct.utils.ner import GeneralNER, ModelLoadError, _LoadedTokenModel
 from tests.conftest import TEST_NER_MODELS, TEST_NER_REVISIONS
 from types import SimpleNamespace
 
@@ -56,14 +56,47 @@ def test_onnx_batch_runs_once_per_slice(onnx_ner, monkeypatch):
     assert len(chunks) >= 5
     keys = onnx_ner._get_ensemble_keys('ENGLISH')
     batched = onnx_ner.ner_process_detailed(text, TAGS, 0.85, 'ENGLISH')
-    # 0.7.1 ran one session per chunk per key: len(keys) * len(chunks)
-    assert counter.runs == len(keys) * math.ceil(len(chunks) / 4)
+    # Both keys share one loaded model, so its slices run once, not once per key.
+    assert len(keys) == 2
+    assert counter.runs == math.ceil(len(chunks) / 4)
     # Full-length windows give the same entities alone and in a batch.
     monkeypatch.setattr(onnx_ner, 'cfg', replace(onnx_ner.cfg, ner_batch_size=1))
     single = onnx_ner.ner_process_detailed(text, TAGS, 0.85, 'ENGLISH')
     assert batched.text == single.text != text
     assert [(f.entity.entity_type, f.entity.start, f.entity.end) for f in batched.findings] == \
            [(f.entity.entity_type, f.entity.start, f.entity.end) for f in single.findings]
+
+
+@pytest.mark.parametrize("backend", ["onnx", "torch"])
+def test_keys_on_one_pipeline_share_a_run_over_the_same_windows(backend):
+    class Pipeline(FakeRunDetector):
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+
+        def __call__(self, texts, batch_size=1, **_):
+            self.calls.append(list(texts))
+            return super().__call__(texts)
+
+    def detect(english, multilingual, chunks, languages):
+        ner = gliner_ner()
+        set_cfg(ner, ner_backend=backend)
+        ner._model_names = {}
+        ner._ensemble_models = {"ENGLISH": ("ENGLISH", "MULTILINGUAL"), "DUTCH": ("MULTILINGUAL",)}
+        ner._loaded_models = {"ENGLISH": _LoadedTokenModel(english, word_tokenizer),
+                              "MULTILINGUAL": _LoadedTokenModel(multilingual, word_tokenizer)}
+        return [[(item["word"], item["model"]) for item in found]
+                for found in ner._detect(chunks, languages, ("PER",))]
+
+    both_keys = [("Ann", "ENGLISH"), ("Ann", "MULTILINGUAL")]
+    one, english, multilingual = Pipeline(), Pipeline(), Pipeline()
+    assert detect(one, one, ["Ann"], ["ENGLISH"]) == [both_keys]
+    assert detect(english, multilingual, ["Ann"], ["ENGLISH"]) == [both_keys]
+    assert one.calls == english.calls == multilingual.calls == [["Ann"]]
+    # Languages on different routes give the keys different windows: no shared run.
+    mixed = Pipeline()
+    assert detect(mixed, mixed, ["Bob", "Ann"], ["DUTCH", "ENGLISH"]) == [[("Bob", "MULTILINGUAL")], both_keys]
+    assert mixed.calls == [["Bob", "Ann"], ["Ann"]]
 
 
 def test_onnx_padded_batch_matches_unbatched(onnx_ner):

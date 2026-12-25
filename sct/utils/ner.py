@@ -798,7 +798,8 @@ class GeneralNER:
 
         The only place that calls model pipelines. Each model gets one call over
         all chunks it applies to, run ``ner_batch_size`` chunks per forward pass
-        (ONNX: up to *max_workers* forward passes at once).
+        (ONNX: up to *max_workers* forward passes at once). Keys that share a loaded
+        model and the same chunks share that call.
         Per chunk, results keep the order of that language's ensemble keys,
         then GLiNER, as in the one-chunk-at-a-time loop.
         """
@@ -810,11 +811,16 @@ class GeneralNER:
             chunk_keys = [
                 self._get_ensemble_keys(language or 'MULTILINGUAL') for language in languages
             ]
+            shared: dict[tuple, list] = {}
             for key in dict.fromkeys(k for keys in chunk_keys for k in keys):
                 indices = [i for i, keys in enumerate(chunk_keys) if key in keys]
                 self._ensure_loaded(key)
                 key_chunks = [chunks[i] for i in indices]
-                if self.cfg.ner_backend in ONNX_BACKENDS:
+                # The indices too: other windows would pad the batch differently and shift its scores.
+                run = (id(self._loaded_models[key].pipeline), *indices)
+                if run in shared:
+                    batch = shared[run]
+                elif self.cfg.ner_backend in ONNX_BACKENDS:
                     batch = self._loaded_models[key].pipeline(
                         key_chunks, batch_size=self.cfg.ner_batch_size, max_workers=max_workers,
                         subword_widen=self.cfg.ner_subword_widen,
@@ -823,6 +829,7 @@ class GeneralNER:
                 else:
                     with self._get_lock(self._model_key(key)):
                         batch = self._loaded_models[key].pipeline(key_chunks, batch_size=self.cfg.ner_batch_size)
+                shared[run] = batch
                 for i, data in zip(indices, batch):
                     per_key[i][key] = [
                         {**item, 'model': key} for item in self.entities_with_position_key(data, positional_tags)

@@ -81,7 +81,7 @@ cfg = TextCleanerConfig(
     ner_models={**DEFAULT_NER_MODELS, **dict.fromkeys(keys, DEFAULT_NER_MODELS["ENGLISH"])},
     # Same revision as ENGLISH, so all these keys share one loaded model.
     ner_model_revisions=dict.fromkeys(keys, DEFAULT_NER_REVISIONS["ENGLISH"]),
-    # Optional: stops the English model running twice on the same text.
+    # Optional: one key per model. SCT runs a shared model once per text either way.
     ner_ensemble={"ENGLISH": ("ENGLISH",), "DUTCH": ("DUTCH", "ENGLISH"),
                   "GERMAN": ("GERMAN", "ENGLISH"), "SPANISH": ("SPANISH", "ENGLISH")},
     ner_ensemble_default_keys=("ENGLISH",),
