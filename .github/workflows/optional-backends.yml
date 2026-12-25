@@ -128,7 +128,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.12", "3.13", "3.14"]
-        profile: [secrets, documents, token-store, corpus]
+        profile: [documents]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -147,20 +147,11 @@ jobs:
           HF_HUB_OFFLINE: "1"
         run: .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py -v -s
 
-      - name: Exercise native credential detector
-        if: matrix.profile == 'secrets'
-        env:
-          SCT_OPTIONAL_PROFILE: secrets
-          HF_HUB_OFFLINE: "1"
-        run: .venv/bin/python -m pytest tests/test_secret_detector.py -v
-
       - name: Prepare explicit pinned PDF artifacts
-        if: matrix.profile == 'documents'
         run: |
           .venv/bin/python -c 'from pathlib import Path; from sct.integrations.docling import prepare_docling_artifacts; prepare_docling_artifacts(Path(".docling-artifacts"), allow_download=True)'
 
       - name: Exercise native offline PDF layout, OCR and tables
-        if: matrix.profile == 'documents'
         env:
           SCT_OPTIONAL_PROFILE: documents
           SCT_DOCLING_ARTIFACTS: .docling-artifacts
@@ -170,19 +161,6 @@ jobs:
         run: >-
           .venv/bin/python -m pytest tests/test_docling_integration.py -v -s
           --cov=sct/integrations --cov-config=.coveragerc-documents --cov-fail-under=85
-
-      - name: Exercise encrypted token-store operations
-        if: matrix.profile == 'token-store'
-        env:
-          SCT_OPTIONAL_PROFILE: token-store
-          HF_HUB_OFFLINE: "1"
-        run: .venv/bin/python -m pytest tests/test_sqlite_token_store.py tests/test_token_store_operations.py -v
-
-      - name: Exercise complete native corpus workflow
-        if: matrix.profile == 'corpus'
-        env:
-          HF_HUB_OFFLINE: "1"
-        run: .venv/bin/python -m pytest tests/test_corpus_*.py -v
 
   combined-acceptance:
     needs: changes
@@ -209,6 +187,36 @@ jobs:
           HF_HUB_OFFLINE: "1"
           OMP_NUM_THREADS: "2"
         run: .venv/bin/python -m pytest tests/test_improvements_end_to_end.py -v
+
+      # Each step installs its own profile, so a failed sync cannot run tests on the previous one.
+      - name: Exercise secrets profile
+        if: ${{ !cancelled() }}
+        env:
+          SCT_OPTIONAL_PROFILE: secrets
+          HF_HUB_OFFLINE: "1"
+        run: |
+          uv sync --locked --extra dev --extra test --extra secrets
+          .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py -v -s
+          .venv/bin/python -m pytest tests/test_secret_detector.py -v
+
+      - name: Exercise token-store profile
+        if: ${{ !cancelled() }}
+        env:
+          SCT_OPTIONAL_PROFILE: token-store
+          HF_HUB_OFFLINE: "1"
+        run: |
+          uv sync --locked --extra dev --extra test --extra token-store
+          .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py -v -s
+          .venv/bin/python -m pytest tests/test_sqlite_token_store.py tests/test_token_store_operations.py -v
+
+      - name: Exercise corpus profile
+        if: ${{ !cancelled() }}
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: |
+          uv sync --locked --extra dev --extra test --extra corpus
+          SCT_OPTIONAL_PROFILE=corpus .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py -v -s
+          .venv/bin/python -m pytest tests/test_corpus_*.py -v
 
   quality-export:
     needs: changes
