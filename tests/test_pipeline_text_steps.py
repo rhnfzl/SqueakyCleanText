@@ -118,14 +118,14 @@ def test_language_confidence_is_rounded():
     assert cleaner._detect_language("x")[1] == 0.573517
 
 
-# --- importing sct does not pull presidio (and through it torch/GLiNER) ---
+# --- importing sct does not pull presidio (and through it torch/GLiNER), NumPy or asyncio ---
 def test_import_sct_does_not_load_presidio():
     import subprocess
     import sys
-    code = "import sct, sys; print('presidio_anonymizer' in sys.modules)"
+    code = "import sct, sys; print({'presidio_anonymizer', 'numpy', 'asyncio'} & set(sys.modules))"
     out = subprocess.run(  # noqa: S603 - fixed argv, own interpreter
         [sys.executable, "-c", code], capture_output=True, text=True, check=True)
-    assert out.stdout.strip() == "False"
+    assert out.stdout.strip() == "set()"
 
 
 # --- isolated-symbol removal keeps brackets and punctuation glued to a word or placeholder ---
