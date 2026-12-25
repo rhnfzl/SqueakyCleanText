@@ -4,9 +4,11 @@
 or a privacy policy). ``sensitive`` and ``signals`` are always filled.
 """
 
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from itertools import islice
 from typing import Any, cast
-from collections.abc import Hashable, Iterable, Mapping
+from collections.abc import Hashable, Iterable, Iterator, Mapping
 
 from sct.config import require_adapter_mode
 from sct.detectors import DetectorSpec
@@ -16,6 +18,10 @@ from sct.presets import PRESETS
 from sct.privacy import EntityFinding
 from sct.sct import TextCleaner
 from sct.signals import Signals, is_sensitive_result, merge_views
+from sct.utils.process_result import ProcessResult
+
+_BATCH_TEXTS = 256  # distinct texts per process_batch call
+_BATCH_CHARS = 500  # a longer text is cleaned alone: sharing a model call saves it little and takes far more memory
 
 
 def _no_signals() -> Signals:
@@ -114,6 +120,49 @@ def _pii_only_cleaner(cleaner: TextCleaner, ner: bool = True) -> TextCleaner:
     return cleaner._with_config(replace(cleaner.cfg, **off))
 
 
+def _reusable(cleaner: TextCleaner) -> bool:
+    """Whether one result per distinct text stands for every occurrence: no caller code sees the single calls
+    (a replaced ``process`` or ``process_batch``, a metrics callback, custom steps) and no fake depends on the
+    texts before it."""
+    return (getattr(cleaner.process, '__func__', None) is TextCleaner.process
+            and getattr(cleaner.process_batch, '__func__', None) is TextCleaner.process_batch
+            and cleaner._metrics_callback is None and not cleaner.cfg.custom_pipeline_steps
+            and (cleaner.cfg.replacement_mode != 'synthetic' or cleaner.cfg.synthetic_per_document))
+
+
+def _batchable(cleaner: TextCleaner) -> bool:
+    # Unified mode cleans one text at a time, with a schema and context per value.
+    return _reusable(cleaner) and cleaner.cfg.pii_processing == 'legacy'
+
+
+def _clean_batched(cleaner: TextCleaner, values: Iterable[Any]) -> dict[str, ProcessResult]:
+    """The result of each distinct string in *values*; empty when each value needs its own ``process`` call."""
+    results: dict[str, ProcessResult] = {}
+    if not _batchable(cleaner):
+        return results
+    texts = dict.fromkeys(value for value in values if type(value) is str)
+    short = [text for text in texts if len(text) <= _BATCH_CHARS]
+    parts = [short[i:i + _BATCH_TEXTS] for i in range(0, len(short), _BATCH_TEXTS)]
+    parts += [[text] for text in texts if len(text) > _BATCH_CHARS]
+    for part in parts:
+        # One worker keeps every step on the caller's thread, as process() does.
+        results.update(zip(part, cleaner.process_batch(part, max_workers=1), strict=True))
+    return results
+
+
+def _batched_result(results: Mapping[str, ProcessResult], value: Any) -> ProcessResult | None:
+    return results.get(value) if type(value) is str else None  # a str subclass is cleaned on its own
+
+
+def _json_strings(item: Any) -> Iterator[str]:
+    """Every string value in *item*, in the order process_json cleans them; no keys."""
+    if isinstance(item, str):
+        yield item
+    elif isinstance(item, (Mapping, list, tuple)):
+        for child in (item.values() if isinstance(item, Mapping) else item):
+            yield from _json_strings(child)
+
+
 def process_json(cleaner: TextCleaner, value: Any, *, schema: FieldSchema | None = None,
                  context: DetectionContext | None = None) -> StructuredResult:
     """Process every string in a JSON-compatible value.
@@ -134,6 +183,14 @@ def process_json(cleaner: TextCleaner, value: Any, *, schema: FieldSchema | None
     findings_v2: list[PathFindingV2] = []
     key_mode = cleaner.cfg.json_key_cleaning
     key_cleaner: TextCleaner | None = None
+    key_results: dict[str, ProcessResult] | None = {} if _reusable(cleaner) else None
+
+    def process_key(key: str, text_cleaner: TextCleaner) -> ProcessResult:
+        if key_results is None or type(key) is not str:
+            return text_cleaner.process(key)
+        if key not in key_results:
+            key_results[key] = text_cleaner.process(key)
+        return key_results[key]
 
     def clean_key(key: Hashable, path: tuple[Hashable, ...], value_path: tuple[Hashable, ...]) -> Any:
         nonlocal key_cleaner
@@ -158,10 +215,11 @@ def process_json(cleaner: TextCleaner, value: Any, *, schema: FieldSchema | None
             findings.extend(PathFinding(path, finding) for finding in selected_result.metadata.get("findings", ()))
             return selected_result.lm_text
         if isinstance(item, str):
-            result = (text_cleaner.process(item) if is_key else
+            result = (process_key(item, text_cleaner) if is_key else _batched_result(results, item) or
                       process_value(text_cleaner, item, schema_path, schema=schema, context=context))
             views.append(result.signals)
-            findings_v2.extend(PathFindingV2(value_path, dict(finding))
+            # deepcopy: repeated keys share one result, and its findings hold nested lists.
+            findings_v2.extend(PathFindingV2(value_path, deepcopy(finding))
                                for finding in result.metadata.get('findings_v2', ()))
             findings.extend(
                 PathFinding(path, finding)
@@ -191,6 +249,7 @@ def process_json(cleaner: TextCleaner, value: Any, *, schema: FieldSchema | None
         return item
 
     try:
+        results = _clean_batched(cleaner, _json_strings(value))
         cleaned = visit(value, ())
     finally:
         # Recursive closures are a reference cycle, which would keep a dropped cleaner's models in memory.
@@ -204,6 +263,16 @@ def process_json(cleaner: TextCleaner, value: Any, *, schema: FieldSchema | None
         signals=signals,
         findings_v2=tuple(findings_v2),
     )
+
+
+def _with_results(cleaner: TextCleaner, chunks: Iterable[RAGChunk]) -> Iterator[tuple[RAGChunk, ProcessResult | None]]:
+    """Each chunk with its text's batched result, reading *chunks* one batch at a time."""
+    chunks = iter(chunks)
+    size = _BATCH_TEXTS if _batchable(cleaner) else 1
+    while part := list(islice(chunks, size)):
+        results = _clean_batched(cleaner, (chunk.text for chunk in part))
+        for chunk in part:
+            yield chunk, _batched_result(results, chunk.text)
 
 
 def process_rag_chunks(
@@ -222,8 +291,8 @@ def process_rag_chunks(
                                   or (rule.path[0] == 'text' and len(rule.path) != 1) for rule in schema.rules):
         raise ValueError('RAG schemas must select text or a field below metadata')
     processed = []
-    for chunk in chunks:
-        result = process_value(cleaner, chunk.text, ("text",), schema=schema, context=context)
+    for chunk, batched in _with_results(cleaner, chunks):
+        result = batched or process_value(cleaner, chunk.text, ("text",), schema=schema, context=context)
         signals = result.signals
         metadata_schema = (FieldSchema(schema.id, schema.version, tuple(
             replace(rule, path=rule.path[1:]) for rule in schema.rules
@@ -282,6 +351,7 @@ def process_dataframe(
     views: list[Signals] = []
     # Positional access: a duplicate row or column label makes .at return a Series.
     selected = [j for j, name in enumerate(output.columns) if name in columns]
+    results = _clean_batched(cleaner, (output.iat[i, j] for i in range(len(output.index)) for j in selected))
     for i, row in enumerate(output.index):
         for j in selected:
             value = output.iat[i, j]
@@ -292,8 +362,8 @@ def process_dataframe(
             if column_rule is not None and cell_rule is not None and (
                     column_rule.mode != cell_rule.mode or column_rule.entity_types != cell_rule.entity_types):
                 raise ValueError('Conflicting column and cell field rules')
-            result = process_value(cleaner, value, (row, output.columns[j]), schema=schema,
-                                   context=context, rule=cell_rule or column_rule)
+            result = _batched_result(results, value) or process_value(
+                cleaner, value, (row, output.columns[j]), schema=schema, context=context, rule=cell_rule or column_rule)
             if result is None:
                 continue
             if not isinstance(value, str) and hasattr(output, 'isetitem'):
