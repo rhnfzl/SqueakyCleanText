@@ -278,7 +278,9 @@ class TextCleanerConfig:
     # Added in 0.8.0; kept last so existing positional arguments keep their meaning.
     onnx_intra_op_threads: int | None = None  # None = ONNX Runtime default (all cores)
     onnx_inter_op_threads: int | None = None  # None = ONNX Runtime default
-    ner_chunk_overlap: int = 0  # tokens of neighbouring text each NER window adds per side; 0 = 0.7.1 chunks
+    # tokens of neighbouring text each NER window adds per side; None = 32 with ONNX/Torch models when
+    # it fits their window, else 0; 0 = 0.7.1 chunks
+    ner_chunk_overlap: int | None = None
     detect_all_languages: bool = True  # False = 0.7 detector over supported_languages only
     language_confidence_warning: float = 0.0  # below this confidence, warn language_low_confidence; 0.5 = early 0.8.0
     check_decode_unicode_escapes: bool = True  # False keeps literal \n, \u00e9 escapes (code, JSON)
@@ -744,8 +746,8 @@ def _validate_ner_settings(cfg):
         value = getattr(cfg, name)
         if value is not None and value < 1:
             raise ValueError(f"{name} must be None or >= 1, got {value}")
-    if cfg.ner_chunk_overlap < 0:
-        raise ValueError(f"ner_chunk_overlap must be >= 0, got {cfg.ner_chunk_overlap}")
+    if cfg.ner_chunk_overlap is not None and cfg.ner_chunk_overlap < 0:
+        raise ValueError(f"ner_chunk_overlap must be None or >= 0, got {cfg.ner_chunk_overlap}")
     if cfg.ner_device not in (None, 'cpu', 'cuda', 'mps'):
         raise ValueError(f"ner_device must be None, 'cpu', 'cuda' or 'mps', got {cfg.ner_device!r}")
     if cfg.cuda_device_id < 0:

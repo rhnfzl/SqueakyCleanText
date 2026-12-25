@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_CHUNK_OVERLAP = 32  # tokens per side; benchmarks/results/ner-overlap-2026-12-25/README.md
 _ENSEMBLE_LABEL_MAP = {'person': 'PER', 'organization': 'ORG', 'location': 'LOC'}
 
 # An inference lock's key: 'gliner', or a token model's (name, revision).
@@ -272,16 +273,20 @@ class GeneralNER:
             }
 
         if ner_backend != 'presidio_gliner' and cfg.ner_chunk_overlap:
-            self._check_overlap(self._chunk_budget())
+            self._overlap(self._chunk_budget())
 
-    def _check_overlap(self, budget: int) -> None:
-        """Reject an overlap that leaves no core inside a *budget*-token window."""
+    def _overlap(self, budget: int) -> int:
+        """Overlap of a *budget*-token window; reject a set one that leaves no core inside it."""
         overlap = self.cfg.ner_chunk_overlap
-        if not 0 < 2 * overlap < budget // 2:
+        fits = 2 * (DEFAULT_CHUNK_OVERLAP if overlap is None else overlap) < budget // 2
+        if overlap is None:  # benchmarked with token models only
+            return DEFAULT_CHUNK_OVERLAP if fits and self.tokenizer is not None else 0
+        if overlap and not fits:
             raise ValueError(
                 f"ner_chunk_overlap must be >= 0 and 2 * overlap < {budget // 2} "
                 f"(half the {budget}-token window), got {overlap}"
             )
+        return overlap
 
     def _init_tokenizer_props(self):
         """Set min_token_length and tokenizer from loaded ENGLISH/MULTILINGUAL models."""
@@ -781,10 +786,8 @@ class GeneralNER:
 
     def _plan_windows(self, text: str, keys=None, *, split: ChunkSplit | None = None) -> list[Window]:
         """Size windows for this document's models, independent of other loaded routes."""
-        overlap = self.cfg.ner_chunk_overlap
         budget = self._chunk_budget(keys)
-        if overlap:
-            self._check_overlap(budget)  # a model loaded after construction can shrink it
+        overlap = self._overlap(budget)  # a model loaded after construction can shrink the budget
         tokenizer = self._window_tokenizer(keys) if self.tokenizer is not None else None
         return plan_windows(text, budget, tokenizer, overlap, split)
 

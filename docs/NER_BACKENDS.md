@@ -18,7 +18,7 @@
 - Languages that point at the same model share one ONNX session (French, Portuguese
   and Italian use the multilingual model, which saves about 600 MB of RAM).
 - Long documents are cut into token-bounded chunks (CJK and Arabic safe);
-  `ner_chunk_overlap` adds overlapping context to each window.
+  `ner_chunk_overlap` adds overlapping context to each window (32 tokens per side by default).
 - `ner_confidence_threshold` drops low-score entities; a privacy policy can keep, redact
   or raise the minimum score per entity type ([PRIVACY.md](PRIVACY.md)).
 - CUDA works for the ONNX and PyTorch backends (`ner_device`, `cuda_device_id`; see

@@ -2,6 +2,19 @@
 
 Benchmark scores below use open datasets credited in [benchmarks/DATASET_CREDITS.md](https://github.com/rhnfzl/SqueakyCleanText/blob/main/benchmarks/DATASET_CREDITS.md).
 
+## Unreleased
+
+Long English legal documents now leave fewer names visible.
+The named entity models now also see 32 tokens of the neighbouring text on each side when SCT cuts a long document into windows.
+On 377 long English court cases, the share of names still visible fell from 13.4% to 11.7%.
+Long texts in seven other languages showed no clear change.
+Documents of several windows need about 10 to 20% more CPU time; short documents do not change.
+No breaking API changes, but results on long documents can differ. Set `ner_chunk_overlap=0` to keep the old windows.
+
+### Changed
+
+- `ner_chunk_overlap` defaults to `None` instead of `0`: 32 tokens per side with ONNX and Torch models when 32 is below a quarter of the window, else 0. GLiNER-only mode stays at 0. A number you set works as before. Measurements: [benchmarks/results/ner-overlap-2026-12-25](https://github.com/rhnfzl/SqueakyCleanText/blob/main/benchmarks/results/ner-overlap-2026-12-25/README.md).
+
 ## 0.13.4 - 2026-12-16
 
 New installs can load the named entity models again.
