@@ -253,9 +253,21 @@ def test_whole_document_replacement_merges_names_across_chunk_boundary():
 def test_overlap_config_validation():
     with pytest.raises(ValueError, match="ner_chunk_overlap"):
         TextCleanerConfig(check_ner_process=False, ner_chunk_overlap=-1)
-    assert TextCleanerConfig(check_ner_process=False).ner_chunk_overlap == 0
+    assert TextCleanerConfig(check_ner_process=False).ner_chunk_overlap is None
     cfg = TextCleanerConfig(ner_chunk_overlap=16, ner_batch_size=2, check_ner_process=False)
     assert (cfg.ner_chunk_overlap, cfg.ner_batch_size) == (16, 2)
+
+
+def test_default_overlap_applies_only_where_it_fits():
+    ner = word_ner(None, FakeRunDetector(min_words=2), budget=459)
+    assert ner._overlap(459) == 32
+    assert ner._overlap(113) == 0  # a 128-token model keeps its chunks instead of raising
+    # Cores of 395 words (459 - 2 * 32) end right after "John", so only the neighbouring text shows the name.
+    text = numbered_words(900, {394: "John", 395: "Smith"})
+    assert all("John Smith" not in text[w[3]:w[4]] for w in windows_for(ner, text))
+    kwargs = {"positional_tags": ("PER",), "ner_confidence_threshold": 0.5}
+    assert ner.ner_process_detailed(text, **kwargs).text == text.replace("John Smith", "<PERSON>")
+    assert gliner_ner("placeholder")._overlap(459) == 0  # GLiNER-only was not measured
 
 
 def test_overlap_with_real_tokenizer():
