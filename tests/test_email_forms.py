@@ -183,6 +183,13 @@ def test_join_controls_in_domain_kept():
     assert fold_styled("john@نامه‌ای.ایران") == "john@نامه‌ای.ایران"
 
 
+def test_fold_never_changes_ascii():
+    """fold_styled returns ASCII text at once; the "é" sends the same text through every scan instead."""
+    text = "".join(map(chr, range(128))) + " https://a.example/b?c=d&e=(1)#f jo.b+x@mail-1.example.com 1,234.5 "
+    assert fold_styled(text) == text
+    assert fold_styled(text + "é") == text + "é"
+
+
 @pytest.mark.parametrize("email", ["alice@acmemail｡​com", "info@例え.テ​スト"])
 def test_idna_dot_or_later_label_hint_masked(email):
     out = _clean_training(f"Mail {email} now")
