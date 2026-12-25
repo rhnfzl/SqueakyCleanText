@@ -83,6 +83,21 @@ def test_window_budget_respects_saved_truncation():
     assert TokenizerWrapper(tok, model_max_length=10).max_len_single_sentence == 8
 
 
+# --- only a truncating or padding tokenizer needs a second copy for counting ---
+def test_plain_tokenizer_is_not_copied_for_counting():
+    from tokenizers import Tokenizer, models
+
+    from sct.utils.onnx_pipeline import TokenizerWrapper
+
+    tok = Tokenizer(models.WordLevel({"[UNK]": 0}, unk_token="[UNK]"))  # noqa: S106
+    assert TokenizerWrapper(tok)._counter is tok
+    tok.enable_padding(length=64)
+    assert TokenizerWrapper(tok)._counter is not tok
+    tok.no_padding()
+    tok.enable_truncation(max_length=20)
+    assert TokenizerWrapper(tok)._counter is not tok
+
+
 # --- a route without the primary model is not split by the primary's count ---
 def test_route_without_primary_counts_with_its_own_tokenizer():
     ner = word_ner(0, FakeRunDetector(min_words=2), budget=12)
