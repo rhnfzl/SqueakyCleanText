@@ -4,6 +4,7 @@
 or a privacy policy). ``sensitive`` and ``signals`` are always filled.
 """
 
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from itertools import islice
 from typing import Any, cast
@@ -180,6 +181,14 @@ def process_json(cleaner: TextCleaner, value: Any, *, schema: FieldSchema | None
     findings_v2: list[PathFindingV2] = []
     key_mode = cleaner.cfg.json_key_cleaning
     key_cleaner: TextCleaner | None = None
+    key_results: dict[str, ProcessResult] | None = {} if _reusable(cleaner) else None
+
+    def process_key(key: str, text_cleaner: TextCleaner) -> ProcessResult:
+        if key_results is None or type(key) is not str:
+            return text_cleaner.process(key)
+        if key not in key_results:
+            key_results[key] = text_cleaner.process(key)
+        return key_results[key]
 
     def clean_key(key: Hashable, path: tuple[Hashable, ...], value_path: tuple[Hashable, ...]) -> Any:
         nonlocal key_cleaner
@@ -204,10 +213,11 @@ def process_json(cleaner: TextCleaner, value: Any, *, schema: FieldSchema | None
             findings.extend(PathFinding(path, finding) for finding in selected_result.metadata.get("findings", ()))
             return selected_result.lm_text
         if isinstance(item, str):
-            result = (text_cleaner.process(item) if is_key else _batched_result(results, item) or
+            result = (process_key(item, text_cleaner) if is_key else _batched_result(results, item) or
                       process_value(text_cleaner, item, schema_path, schema=schema, context=context))
             views.append(result.signals)
-            findings_v2.extend(PathFindingV2(value_path, dict(finding))
+            # deepcopy: repeated keys share one result, and its findings hold nested lists.
+            findings_v2.extend(PathFindingV2(value_path, deepcopy(finding))
                                for finding in result.metadata.get('findings_v2', ()))
             findings.extend(
                 PathFinding(path, finding)

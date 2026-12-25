@@ -365,3 +365,32 @@ def test_adapters_call_user_code_once_per_text(run):
 
     assert len(metrics) == 3
     assert steps == ["<EMAIL>", "plain", "<EMAIL>"]
+
+
+@pytest.mark.parametrize("mode", ["legacy", "unified"])
+def test_process_json_cleans_each_distinct_key_once(monkeypatch, mode):
+    cleaner = TextCleaner(replace(_regex_cleaner().cfg, pii_processing=mode))
+    calls = _record_batches(monkeypatch)
+
+    result = process_json(cleaner, [{"to maria@example.com": i} for i in range(3)])
+
+    assert result.value == [{"to <EMAIL>": i} for i in range(3)]
+    assert calls == [["to maria@example.com"]]
+    assert result.signals["pii_types"] == {"EMAIL": 3}
+    if mode == "unified":  # each key keeps findings of its own
+        first, second, _ = (f.finding for f in result.findings_v2)
+        assert first == second and first["source_ranges"][0] is not second["source_ranges"][0]
+
+
+def test_process_json_keys_keep_their_order_dependent_fakes_and_metrics():
+    pytest.importorskip("faker")
+    cfg = _regex_cleaner().cfg
+    source = [{"maria@example.com": 1}, {"maria@example.com": 2}]
+    metrics = []
+
+    process_json(TextCleaner(cfg, metrics_callback=metrics.append), source)
+    fakes = process_json(TextCleaner(replace(
+        cfg, replacement_mode="synthetic", synthetic_per_document=False)), source).value
+
+    assert len(metrics) == 2
+    assert list(fakes[0]) != list(fakes[1])
