@@ -122,9 +122,11 @@ def _pii_only_cleaner(cleaner: TextCleaner, ner: bool = True) -> TextCleaner:
 
 def _reusable(cleaner: TextCleaner) -> bool:
     """Whether one result per distinct text stands for every occurrence: no caller code sees the single calls
-    (a replaced ``process``, a metrics callback, custom steps) and no fake depends on the texts before it."""
-    return (getattr(cleaner.process, '__func__', None) is TextCleaner.process and cleaner._metrics_callback is None
-            and not cleaner.cfg.custom_pipeline_steps
+    (a replaced ``process`` or ``process_batch``, a metrics callback, custom steps) and no fake depends on the
+    texts before it."""
+    return (getattr(cleaner.process, '__func__', None) is TextCleaner.process
+            and getattr(cleaner.process_batch, '__func__', None) is TextCleaner.process_batch
+            and cleaner._metrics_callback is None and not cleaner.cfg.custom_pipeline_steps
             and (cleaner.cfg.replacement_mode != 'synthetic' or cleaner.cfg.synthetic_per_document))
 
 

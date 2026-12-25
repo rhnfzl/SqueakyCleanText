@@ -367,6 +367,21 @@ def test_adapters_call_user_code_once_per_text(run):
     assert steps == ["<EMAIL>", "plain", "<EMAIL>"]
 
 
+@ADAPTERS
+def test_adapters_keep_an_overridden_process_batch(run):
+    calls = []
+
+    class Recording(TextCleaner):
+        def process_batch(self, texts):
+            calls.append(texts)
+            return super().process_batch(texts)
+
+    texts, _ = run(Recording(_regex_cleaner().cfg), ["a@example.com", "plain", "a@example.com"])
+
+    assert texts == ["<EMAIL>", "plain", "<EMAIL>"]
+    assert [call for call in calls if call != [""]] == [["a@example.com"], ["plain"], ["a@example.com"]]
+
+
 @pytest.mark.parametrize("mode", ["legacy", "unified"])
 def test_process_json_cleans_each_distinct_key_once(monkeypatch, mode):
     cleaner = TextCleaner(replace(_regex_cleaner().cfg, pii_processing=mode))
