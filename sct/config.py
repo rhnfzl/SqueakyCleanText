@@ -439,6 +439,9 @@ class TextCleanerConfig:
     output_chunk_max_size: int = 1024
     allow_network_chunkers: bool = False
     html_fragment_adapter: bool = False
+    # Cleaners alive in one process share an ONNX NER model when its revision is a full commit hash and the
+    # device, thread and CUDA settings match; False = each cleaner loads its own
+    onnx_share_models: bool = True
 
     def __post_init__(self):
         if self.language_policy not in ('legacy', 'abstain'):
@@ -532,6 +535,8 @@ class TextCleanerConfig:
             state.pop('allow_network_chunkers', None)
         if omit_defaults_for_digest and not self.html_fragment_adapter:
             state.pop('html_fragment_adapter', None)
+        if omit_defaults_for_digest:
+            state.pop('onnx_share_models', None)  # never changes output
         # derived only in PII mode (re-shared on load); a map kept after a replace() to another mode is data
         if self.ner_mode == 'pii' and any(self.gliner_label_map is m for m in _PII_MAPS.values()):
             state['gliner_label_map'] = None

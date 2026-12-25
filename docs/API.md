@@ -53,7 +53,7 @@ cleaner.warmup(['ENGLISH', 'DUTCH'])  # or warmup() for all supported languages
 ```
 
 Unified processing rejects `warmup()` with `ValueError`.
-The built-in NER models load on first use, once per cleaner in each process, and later calls reuse them.
+The built-in NER models load on first use in each process, and later calls reuse them. Cleaners alive at the same time share ONNX models that have a pinned revision and equal settings (`onnx_share_models`).
 Other detector providers belong to each worker, so warming one thread cannot initialize providers created by later batch threads.
 Prepare and validate the selected model artifacts before starting the application.
 Unified workers still initialize their providers on first use; this method does not remove that startup cost.
