@@ -1,9 +1,12 @@
 """ONNX model cache: quantized directories, revisions, and loading without a Hub request."""
 
+import gc
 import json
 import sys
 import types
+import weakref
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -44,7 +47,7 @@ def test_quantized_cache_follows_the_moving_branch(monkeypatch, tmp_path):
     monkeypatch.setattr(op, "hf_hub_download", fake_download)
     monkeypatch.setattr(op, "Tokenizer", types.SimpleNamespace(
         from_file=lambda p: types.SimpleNamespace(token_to_id=lambda t: 0)))
-    monkeypatch.setattr(op, "TokenizerWrapper", lambda tok, model_max_length: None)
+    monkeypatch.setattr(op, "TokenizerWrapper", lambda tok, model_max_length: Mock(_tokenizer=tok))
     monkeypatch.setattr(op.ort, "InferenceSession", Session)
     monkeypatch.setattr(op, "ONNXNERPipeline", lambda s, w, i, pad_id: types.SimpleNamespace(session=s))
 
@@ -68,9 +71,46 @@ def test_quantize_without_the_onnx_package_names_the_extra(monkeypatch, tmp_path
     monkeypatch.setitem(sys.modules, "onnxruntime.quantization", None)  # import raises ImportError
     monkeypatch.setattr(op, "hf_hub_download", fake_download)
     monkeypatch.setattr(op, "Tokenizer", types.SimpleNamespace(from_file=lambda p: None))
-    monkeypatch.setattr(op, "TokenizerWrapper", lambda tok, model_max_length: None)
+    monkeypatch.setattr(op, "TokenizerWrapper", lambda tok, model_max_length: Mock(_tokenizer=tok))
     with pytest.raises(ImportError, match=r"squeakycleantext\[quantize\]"):
         op.load_onnx_ner_model("org/m", revision="main", quantize=True)
+
+
+# --- models with the same tokenizer.json share one parsed tokenizer ---
+def test_models_with_equal_tokenizer_files_share_one_wrapper(monkeypatch, tmp_path):
+    from tokenizers import Tokenizer, models
+
+    import sct.utils.onnx_pipeline as op
+
+    for repo, vocab, max_length in (
+        ("dutch", {"[PAD]": 7}, 512), ("german", {"[PAD]": 7}, 512),
+        ("short", {"[PAD]": 7}, 128), ("other", {"[PAD]": 3}, 512),
+    ):
+        (tmp_path / repo).mkdir()
+        Tokenizer(models.WordLevel(vocab)).save(str(tmp_path / repo / "tokenizer.json"))
+        (tmp_path / repo / "tokenizer_config.json").write_text(json.dumps({"model_max_length": max_length}))
+        (tmp_path / repo / "config.json").write_text(json.dumps({"id2label": {"0": "O"}}))
+
+    def fake_download(repo, filename, **kwargs):
+        if filename == "model.onnx_data":
+            raise FileNotFoundError(filename)
+        return str(tmp_path / repo / filename)
+
+    session = Mock(**{"get_inputs.return_value": [], "get_providers.return_value": ["CPUExecutionProvider"]})
+    monkeypatch.setattr(op, "hf_hub_download", fake_download)
+    monkeypatch.setattr(op.ort, "InferenceSession", lambda path, **kwargs: session)
+
+    loaded = {repo: op.load_onnx_ner_model(repo) for repo in ("dutch", "german", "short", "other")}
+    wrappers = {repo: wrapper for repo, (_, wrapper) in loaded.items()}
+    assert wrappers["german"] is wrappers["dutch"]
+    assert wrappers["short"] is not wrappers["dutch"]
+    assert wrappers["short"].max_len_single_sentence == 126
+    assert wrappers["other"] is not wrappers["dutch"]
+    assert [loaded[repo][0]._pad_id for repo in ("dutch", "german", "other")] == [7, 7, 3]
+    shared = weakref.ref(wrappers["dutch"])
+    del loaded, wrappers
+    gc.collect()
+    assert shared() is None  # freed with the last model that uses it
 
 
 # --- a worker rebuilding the cleaner makes no Hub request from a warm cache ---

@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import uuid
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -92,6 +93,12 @@ class TokenizerWrapper:
     def encode_for_inference(self, text: str) -> Encoding:
         """Return the full ``tokenizers.Encoding`` for ONNX inference."""
         return self._tokenizer.encode(text)
+
+
+# The default EN, NL, DE and ES models ship the same tokenizer.json, about 0.3 GB once parsed.
+# No lock: two threads that miss at once each build a working wrapper, and a lock held during
+# a fork would stay held in the child.
+_SHARED_WRAPPERS: "weakref.WeakValueDictionary[tuple[bytes, int], TokenizerWrapper]" = weakref.WeakValueDictionary()
 
 
 # ---------------------------------------------------------------------------
@@ -531,8 +538,11 @@ def load_onnx_ner_model(
         model_config = json.load(f)
     id2label = {int(k): v for k, v in model_config['id2label'].items()}
 
-    tokenizer = Tokenizer.from_file(tokenizer_path)
-    wrapper = TokenizerWrapper(tokenizer, model_max_length=model_max_length)
+    wrapper_key = (hashlib.sha256(Path(tokenizer_path).read_bytes()).digest(), model_max_length)
+    wrapper = _SHARED_WRAPPERS.get(wrapper_key)
+    if wrapper is None:
+        wrapper = TokenizerWrapper(Tokenizer.from_file(tokenizer_path), model_max_length=model_max_length)
+        _SHARED_WRAPPERS[wrapper_key] = wrapper
 
     # Optional INT8 dynamic quantization
     if quantize:
@@ -559,7 +569,7 @@ def load_onnx_ner_model(
     pad_id = model_config.get('pad_token_id')
     if pad_id is None:
         pad_id = next(
-            (tok_id for tok_id in map(tokenizer.token_to_id, ('[PAD]', '<pad>'))
+            (tok_id for tok_id in map(wrapper._tokenizer.token_to_id, ('[PAD]', '<pad>'))
              if tok_id is not None),
             0,
         )
