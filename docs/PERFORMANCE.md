@@ -50,6 +50,16 @@ and install steps if it does. The onnxruntime-gpu build must match your NVIDIA d
 (driver 580 or newer); for CUDA 12 use the onnxruntime CUDA 12 package index. Call
 `onnxruntime.preload_dlls()` before creating the cleaner when CUDA comes from pip packages.
 
+PyPI installs keep the default torch build, which has CUDA on Linux. In a clone of this repository, `uv.lock` and
+`pylock.toml` pin CPU-only torch and torchvision on Linux. Turn that off to get the CUDA builds:
+
+```sh
+export UV_NO_SOURCES=1  # keep it set, or the next uv sync or uv run goes back to CPU torch
+uv sync --extra torch   # also rewrites your local uv.lock
+```
+
+Set it too when `uv pip install` builds SqueakyCleanText from a clone or a git URL. pip is not affected.
+
 If CUDA cannot be loaded, ONNX Runtime runs on CPU. SCT logs a warning
 ("runs on CPU: CUDA was requested") and adds `cuda_fallback` to `metadata['warnings']` of
 every result. `metadata['provenance']['models']` names the provider each model ran on.
