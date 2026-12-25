@@ -35,10 +35,17 @@ jobs:
           # Compare the tested PR merge commit with its base parent.
           paths="$RUNNER_TEMP/optional-backend-paths"
           git diff --no-renames --name-only -z HEAD^1 HEAD > "$paths"
+          # List only paths that no optional job installs, imports, reads or runs. In case patterns * also matches /.
           docs_only=true
           while IFS= read -r -d '' path; do
             case "$path" in
-              README.md|CHANGELOG.md|AGENTS.md|llms.txt|docs/*.md) ;;
+              README.md|CHANGELOG.md|AGENTS.md|llms.txt|mkdocs.yml|.gitignore|docs/*|resources/*) ;;
+              .github/workflows/docs.yml|.github/workflows/publish.yml|.github/workflows/python-package.yml) ;;
+              benchmarks/*|evaluation/*.json|evaluation/*.jsonl|evaluation/*.md|evaluation/*.tar.gz) ;;
+              scripts/benchmark_*.py|scripts/plot_*.py|scripts/release_*.py|scripts/diagrams/*) ;;
+              scripts/build_pii_social_cards.py|scripts/watch_release_comparison.py) ;;
+              tests/test_benchmark*.py|tests/test_plot_*.py|tests/test_release_*.py|tests/test_routing_*.py) ;;
+              tests/test_pii_social_cards.py) ;;
               *) docs_only=false; break ;;
             esac
           done < "$paths"
