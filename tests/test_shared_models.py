@@ -71,6 +71,7 @@ def test_shared_model_outlives_one_cleaner_and_goes_with_the_last(loads):
     {"revision": "b" * 40},
     {"onnx_intra_op_threads": 1},
     {"onnx_inter_op_threads": 1},
+    {"onnx_allow_spinning": False},
     {"ner_device": "cuda"},
     {"cuda_device_id": 1},
     {"onnx_cuda_provider_options": {"gpu_mem_limit": 1}},

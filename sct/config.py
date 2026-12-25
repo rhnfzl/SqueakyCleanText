@@ -442,6 +442,9 @@ class TextCleanerConfig:
     # Cleaners alive in one process share an ONNX NER model when its revision is a full commit hash and the
     # device, thread and CUDA settings match; False = each cleaner loads its own
     onnx_share_models: bool = True
+    # False = idle ONNX Runtime threads sleep instead of busy-waiting for the next step: less CPU time, same
+    # output, may change latency. True = ONNX Runtime default. SCT's own NER sessions only, not GLiNER's
+    onnx_allow_spinning: bool = True
 
     def __post_init__(self):
         if self.language_policy not in ('legacy', 'abstain'):
@@ -464,6 +467,8 @@ class TextCleanerConfig:
             raise ValueError("allow_network_detectors must be a boolean")
         if type(self.allow_network_chunkers) is not bool:
             raise ValueError('allow_network_chunkers must be a boolean')
+        if type(self.onnx_allow_spinning) is not bool:
+            raise ValueError('onnx_allow_spinning must be a boolean')
         chunking = ChunkingPolicy.coerce(self.detector_chunking)
         if chunking is not None and self.pii_processing != 'unified':
             raise ValueError('Detector chunking requires unified processing')
@@ -537,6 +542,8 @@ class TextCleanerConfig:
             state.pop('html_fragment_adapter', None)
         if omit_defaults_for_digest:
             state.pop('onnx_share_models', None)  # never changes output
+        if omit_defaults_for_digest and self.onnx_allow_spinning:
+            state.pop('onnx_allow_spinning', None)
         # derived only in PII mode (re-shared on load); a map kept after a replace() to another mode is data
         if self.ner_mode == 'pii' and any(self.gliner_label_map is m for m in _PII_MAPS.values()):
             state['gliner_label_map'] = None

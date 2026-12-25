@@ -33,6 +33,25 @@ onnxruntime 1.30/1.31 (CPU) and onnxruntime-gpu 1.29 (CUDA build not recorded). 
 (24.0 docs/s; 1 gave 17.1, 32 gave 14.9). Large `ner_batch_size` values hurt on CPU. More
 than about 16 workers lowered throughput.
 
+### CPU time
+
+ONNX Runtime threads busy-wait for a short time when they have no work. This keeps cores busy
+between model steps, mostly when you clean one document at a time.
+`TextCleanerConfig(onnx_allow_spinning=False)` makes them sleep instead. The output is the same.
+The default is `True`, so you save CPU time only when you set it.
+
+CPU seconds for 30 short documents (20 English, 10 Dutch) with the default models and
+`language="en"`, two runs each, on a 16-core Mac laptop:
+
+| Workload | `True` (default) | `False` |
+|---|---|---|
+| `process`, one doc at a time | 14.3 to 14.9 | 4.5 |
+| `process_batch` | 3.6 to 3.9 | 2.9 to 3.1 |
+
+This is CPU time, not speed. In a small test on a busy machine, cleaning one document at a time took about
+20% longer with `False`. Try it when other work shares the CPU or when you pay for CPU time, and measure
+latency on your own machine.
+
 ## GPU
 
 Install:

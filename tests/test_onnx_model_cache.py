@@ -127,6 +127,28 @@ def test_onnx_load_from_warm_cache_makes_no_hub_request(monkeypatch):
     assert calls == []
 
 
+# --- onnx_allow_spinning reaches the session; the default leaves ONNX Runtime's own setting ---
+@pytest.mark.parametrize("overrides, entries", [
+    ({}, []),
+    ({"onnx_allow_spinning": False}, [("session.intra_op.allow_spinning", "0")]),
+])
+def test_allow_spinning_reaches_the_onnx_session(monkeypatch, overrides, entries):
+    import sct.utils.onnx_pipeline as op
+    from sct import TextCleanerConfig
+    from sct.utils.ner import GeneralNER
+
+    added = []
+
+    class Options(op.ort.SessionOptions):
+        def add_session_config_entry(self, key, value):
+            added.append((key, value))
+            super().add_session_config_entry(key, value)
+
+    monkeypatch.setattr(op.ort, "SessionOptions", Options)
+    GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS, **overrides))
+    assert added == entries
+
+
 def test_quantized_cache_dirs_do_not_collide():
     from sct.utils.onnx_pipeline import _quantized_dir
 

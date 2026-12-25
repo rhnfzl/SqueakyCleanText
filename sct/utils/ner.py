@@ -414,6 +414,7 @@ class GeneralNER:
                         inter_op_threads=self.cfg.onnx_inter_op_threads,
                         cuda_device_id=self.cfg.cuda_device_id,
                         cuda_provider_options=dict(self.cfg.onnx_cuda_provider_options or {}),
+                        allow_spinning=self.cfg.onnx_allow_spinning,
                     )
                 self._record_provenance(lang_key, loaded.pipeline)
                 self._loaded_models[lang_key] = loaded
