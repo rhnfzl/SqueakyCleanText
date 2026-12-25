@@ -227,8 +227,6 @@ class TextCleaner:
             raise ValueError("Unified classification requires network detector permission")
         self._gliclass: Any = self._build_gliclass() if self.cfg.check_classify_document else None
 
-        self._pipeline: list[Callable[[str], str]] = []
-        self._init_pipeline()
         from sct.unified import UnifiedProcessor
         self._unified = UnifiedProcessor(self) if self.cfg.pii_processing == "unified" else None
 
@@ -345,8 +343,6 @@ class TextCleaner:
         merged = {**view._deny_labels(), **labels}
         if merged != labels:
             view._user_rules = view._build_user_rules(merged)
-        view._pipeline = []
-        view._init_pipeline()
         if view.cfg.pii_processing == "unified":
             from sct.unified import UnifiedProcessor
             view._unified = UnifiedProcessor(view)
@@ -394,12 +390,13 @@ class TextCleaner:
             return repl(match) if is_date else match.group()
         return constants.FUZZY_DATE_CANDIDATE_REGEX.sub(masked, text)
 
-    def _init_pipeline(self):
+    def _steps_before_ner(self) -> list[Callable[[str], str]]:
+        """The steps between ``normalise`` and NER, in pipeline order.
+
+        Built per document: bound methods stored on the cleaner would be a reference cycle, which keeps a
+        dropped cleaner's models in memory until the garbage collector runs.
+        """
         cfg = self.cfg
-        self._pipeline.extend(self._normalising_steps())
-        # Steps before this index only normalise; markers they surface are source text.
-        self._normalise_step_count = len(self._pipeline)
-        self._pipeline.extend(step for step, _ in self._masking_plan())
         rows = (
             (cfg.check_replace_years, self._replace_years),
             (cfg.check_replace_numbers, self._replace_numbers),
@@ -413,9 +410,9 @@ class TextCleaner:
             # ("[EMAIL]" under bracket removal) still carries its value to the swap after NER.
             (True, self._restore_deferred),
         )
-        self._pipeline.extend(step for on, step in rows if on)
         # User-provided custom steps: after the built-in pre-NER steps, before NER and _after_ner
-        self._pipeline.extend(cfg.custom_pipeline_steps)
+        return [*(step for step, _ in self._masking_plan()), *(step for on, step in rows if on),
+                *cfg.custom_pipeline_steps]
 
     def _detect_language(self, text: str) -> tuple[str | None, float | None, str, float | None]:
         """Detect language as a pure function (no instance mutation).
@@ -532,7 +529,7 @@ class TextCleaner:
 
         The streaming split guard reads this same view, so the two cannot differ.
         """
-        for step in self._pipeline[:self._normalise_step_count]:
+        for step in self._normalising_steps():
             text = step(text)
         return text
 
@@ -592,7 +589,7 @@ class TextCleaner:
             anon_map.reserved.update(source_markers)
         # (marker, emitted) for each marker occurrence, recorded by _restore_protected
         self._document_context.marker_order = [] if source_markers else None
-        for step in self._pipeline[self._normalise_step_count:]:
+        for step in self._steps_before_ner():
             self._document_context.step_text = current_text
             current_text = step(current_text)
         source_markers = self._source_marker_spans(current_text, source_markers)
@@ -848,7 +845,7 @@ class TextCleaner:
         if not isinstance(text, str) or (context is not None and not isinstance(context, DetectionContext)):
             raise ValueError("Expected text and DetectionContext")
         try:
-            return self._unified.process(text, context or DetectionContext(), protect_value=protect_value)
+            return self._unified.process(self, text, context or DetectionContext(), protect_value=protect_value)
         finally:
             self._document_context.clear()
 
@@ -862,7 +859,7 @@ class TextCleaner:
             return self.process_batch([text])[0]
         return self.process_batch([text], contexts=[context])[0]
 
-    # --- Pipeline step methods (private, used by _init_pipeline) ---
+    # --- Pipeline step methods (private, used by _masking_plan and _steps_before_ner) ---
 
     def _emit(self, entity_type, original, value):
         """Count one regex replacement of *original*, then protect its *value*."""

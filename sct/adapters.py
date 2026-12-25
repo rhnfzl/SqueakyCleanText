@@ -190,7 +190,11 @@ def process_json(cleaner: TextCleaner, value: Any, *, schema: FieldSchema | None
             ]
         return item
 
-    cleaned = visit(value, ())
+    try:
+        cleaned = visit(value, ())
+    finally:
+        # Recursive closures are a reference cycle, which would keep a dropped cleaner's models in memory.
+        visit = clean_key = None  # type: ignore[assignment]
     signals = (cleaner.process('').signals if not views and cleaner.cfg.pii_processing == 'unified'
                else merge_views(views))
     return StructuredResult(

@@ -140,7 +140,8 @@ class UnifiedProcessor:
     """Keep provider instances on the process and thread that created them; threads share the built-in NER models."""
 
     def __init__(self, cleaner: TextCleaner):
-        self.cleaner = cleaner
+        # Not the cleaner itself: a reference back would keep a dropped cleaner's models in memory.
+        self._registry, self._cfg = cleaner._detector_registry, cleaner.cfg
         self._local = threading.local()
         # Keyed by process id: a forked child loads its own models and never waits for a load of its parent.
         self._ner: dict[int, Future[Detector]] = {}
@@ -155,7 +156,7 @@ class UnifiedProcessor:
         self._ner = other._ner
 
     def _create(self, spec: DetectorSpec) -> Detector:
-        registry, cfg = self.cleaner._detector_registry, self.cleaner.cfg
+        registry, cfg = self._registry, self._cfg
         if spec.name != 'builtin_ner' or spec.options:  # create() rejects NER options
             return registry.create(spec, cfg)
         pid, own = os.getpid(), Future[Detector]()
@@ -189,8 +190,9 @@ class UnifiedProcessor:
             selected.append((index, self._local.detectors[index]))
         return tuple(selected)
 
-    def process(self, text: str, context: DetectionContext, *, protect_value: tuple[str, ...] = ()) -> UnifiedDocument:
-        cleaner, cfg = self.cleaner, self.cleaner.cfg
+    def process(self, cleaner: TextCleaner, text: str, context: DetectionContext, *,
+                protect_value: tuple[str, ...] = ()) -> UnifiedDocument:
+        cfg = cleaner.cfg
         started = time.perf_counter()
         if not text or text.isspace():
             empty_metadata = cleaner._empty_metadata(text)

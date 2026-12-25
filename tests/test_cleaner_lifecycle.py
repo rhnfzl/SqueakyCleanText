@@ -1,4 +1,7 @@
 """Per-document state cleanup, the empty-input metadata, the JSON key cleaner and the streaming guard's offsets."""
+import gc
+import weakref
+
 import pytest
 
 from sct.adapters import process_json
@@ -11,6 +14,23 @@ from tests.helpers import bare_ner, gliner_ner
 
 def _cleaner(**overrides):
     return TextCleaner(cfg=TextCleanerConfig(check_ner_process=False, **overrides))
+
+
+@pytest.mark.parametrize("overrides", [
+    {}, {"replacement_mode": "synthetic"}, {"pii_processing": "unified"},
+    {"pii_processing": "unified", "replacement_mode": "synthetic"},
+], ids=lambda overrides: "-".join(overrides.values()) or "legacy")
+def test_dropped_cleaner_is_freed_without_the_garbage_collector(overrides):
+    gc.disable()
+    try:
+        cleaner = _cleaner(custom_patterns={"X": "x+"}, check_fuzzy_replace_dates=True, **overrides)
+        cleaner.process_batch(["mail a@b.com", "call +31 6 12345678"])
+        process_json(cleaner, {"a@b.com": "xx"})  # its key cleaner is a view of this one
+        dropped = weakref.ref(cleaner)
+        del cleaner
+        assert dropped() is None
+    finally:
+        gc.enable()
 
 
 def test_context_holds_no_document_text_after_process():
