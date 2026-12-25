@@ -16,20 +16,24 @@ from sct.utils.ner import GeneralNER, _LoadedTokenModel
 def assert_near_linear(run, make, n, factor=8, repeats=3):
     """Fail when ``run(make(n))`` grows faster than linear from size ``n // factor`` to ``n``.
 
-    Compares best-of-*repeats* CPU times, so waiting for a core on a loaded runner does not count.
+    Compares CPU times, so waiting for a core on a loaded runner does not count. Noise only adds time, so the
+    first run within the limit is enough; a failure needs *repeats* runs, compared best of each. The large size
+    runs first, so one-time set-up never makes the small one look slow.
     The limit is three times the linear ratio, well below the quadratic ``factor ** 2``; tiny runs
     count as 5 ms against timer noise.
     """
-    def best(size):
-        data, fastest = make(size), float("inf")
-        for _ in range(repeats):
-            start = time.process_time()
-            run(data)
-            fastest = min(fastest, time.process_time() - start)
-        return fastest
+    def cpu(data):
+        start = time.process_time()
+        run(data)
+        return time.process_time() - start
 
-    small, large = best(n // factor), best(n)
-    assert large < 3 * factor * max(small, 0.005), f"{small=:.4f}s {large=:.4f}s for sizes {n // factor}, {n}"
+    small_data, large_data = make(n // factor), make(n)
+    small = large = float("inf")
+    for _ in range(repeats):
+        large, small = min(large, cpu(large_data)), min(small, cpu(small_data))
+        if large < 3 * factor * max(small, 0.005):
+            return
+    raise AssertionError(f"{small=:.4f}s {large=:.4f}s for sizes {n // factor}, {n}")
 
 
 def bare_ner():
