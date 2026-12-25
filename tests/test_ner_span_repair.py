@@ -21,6 +21,22 @@ def test_propagation_does_not_match_inside_a_word_with_combining_mark():
     assert finalized_text(ner, text, windows, results) == "<PERSON> met राजा, <PERSON>."
 
 
+def test_window_encoding_is_read_once():
+    # A real Encoding rebuilds these lists on every read, so a read per token is quadratic in the window.
+    reads = []
+
+    class Encoding:
+        special_tokens_mask = property(lambda self: reads.append("mask") or [1, 0, 0, 0, 1])
+        offsets = property(lambda self: reads.append("offsets") or [(0, 0), (0, 4), (5, 8), (9, 11), (0, 0)])
+
+    pipe = object.__new__(ONNXNERPipeline)
+    pipe._id2label = {0: "O", 1: "B-PER", 2: "I-PER"}
+    predictions = pipe._token_predictions(Encoding(), np.eye(3)[[1, 1, 2, 0, 1]])
+    assert [(p["idx"], p["bio"], p["start"], p["end"], p["score"]) for p in predictions] == [
+        (1, "B", 0, 4, 1.0), (2, "I", 5, 8, 1.0)]
+    assert sorted(reads) == ["mask", "offsets"]
+
+
 # --- one model's two labels for a widened span are one vote, its best ---
 class _TwoLabelDetector(FakeRunDetector):
     """Like a widened "Do" + "##e": PER 0.99 and MISC 0.60 over the same word."""
