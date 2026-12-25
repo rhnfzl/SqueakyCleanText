@@ -233,6 +233,7 @@ def _fake_gliner(monkeypatch, has_onnx=False):
 
     monkeypatch.setitem(sys.modules, "gliner", types.SimpleNamespace(GLiNER=GLiNER))
     monkeypatch.setitem(sys.modules, "gliner2", types.SimpleNamespace(GLiNER2=GLiNER2))
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda model_id, **kwargs: model_id)
 
 
 def test_gliner_onnx_fallback_and_gliner2_move_to_cuda(monkeypatch):
