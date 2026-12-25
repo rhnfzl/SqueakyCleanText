@@ -146,6 +146,7 @@ sct = ["py.typed"]
 
 [tool.pytest.ini_options]
 timeout = 1200
+addopts = "-p no:faker"  # its plugin lists every locale folder at start; no test uses the faker fixture
 markers = ["needs_model: loads a real Hugging Face model"]
 
 [tool.coverage.report]
