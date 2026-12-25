@@ -39,7 +39,8 @@ class _CountingSession:
 @pytest.fixture(scope="module")
 def onnx_ner():
     try:
-        return GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS))
+        return GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+                                            onnx_intra_op_threads=1))  # parallel test workers already fill the CPUs
     except ModelLoadError as e:
         if not isinstance(e.__cause__, OSError):  # download or network failure; anything else is a bug
             raise
