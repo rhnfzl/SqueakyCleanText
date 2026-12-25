@@ -8,6 +8,7 @@ import string
 import unicodedata
 import regex
 from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING
 
 CURRENCIES = {
     "$": "USD",
@@ -52,12 +53,16 @@ LEGACY_TYPE_NAMES = {'PHONE': 'PHONE_NUMBER', 'IP': 'IP_ADDRESS'}
 _CJK_SYMBOL_LETTERS = ''.join(chr(c) for c in range(0x3000, 0x3040) if unicodedata.category(chr(c))[0] in 'LN')
 
 
+# Every code point but planes 4-13 (unassigned in all of Unicode) and 15-16 (private use).
+_ASSIGNED_PLANES = ''.join(map(chr, [*range(0x40000), *range(0xE0000, 0xF0000)]))
+
+
 def _scan_unicode():
     """One pass over Unicode: {general category: its characters in code point order} and {character: decomposition}.
     Unassigned, private-use and surrogate code points are left out: no class is built from them, none decomposes."""
     by_category: dict[str, list[str]] = {}
     decompositions: dict[str, str] = {}
-    for ch in map(chr, range(0x110000)):
+    for ch in _ASSIGNED_PLANES:
         category = unicodedata.category(ch)
         if category not in ('Cn', 'Co', 'Cs'):
             by_category.setdefault(category, []).append(ch)
@@ -139,8 +144,8 @@ _MIDDLE_DOT = "(?<=l)\u00b7(?=l)"
 def _script_class(*scripts):
     """Character-class body of the code points of *scripts* (Unicode Script property)."""
     script = regex.compile('[{}]'.format(''.join(rf'\p{{Script={name}}}' for name in scripts)))
-    # Every code point: regex has its own Unicode tables, which may assign what unicodedata does not.
-    return _ranges(script.findall(''.join(map(chr, range(0x110000)))))
+    # All assigned planes: regex has its own Unicode tables, which may assign what unicodedata does not.
+    return _ranges(script.findall(_ASSIGNED_PLANES))
 
 
 # The other CONTEXTO punctuation of RFC 5892 (A.4, A.5, A.7): Hebrew geresh and gershayim after a Hebrew character
@@ -474,7 +479,14 @@ def _url_regex(trailing_punct_outside):
 
 URL_REGEX = _url_regex(True)
 # 0.8.0 rule (url_trailing_punct_outside=False): a path or query takes trailing . , ; : ! ? '
-URL_REGEX_LEGACY = _url_regex(False)
+# Compiled on first use: it costs about a tenth of import sct, and only that setting reads it.
+URL_REGEX_LEGACY: re.Pattern[str]
+if not TYPE_CHECKING:  # mypy would accept any misspelled constant if it saw this function
+    def __getattr__(name):
+        if name == 'URL_REGEX_LEGACY':
+            globals()[name] = _url_regex(False)
+            return globals()[name]
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 strange_double_quotes = [

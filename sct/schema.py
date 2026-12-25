@@ -4,8 +4,6 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 import math
 
-from numpy import generic as NumpyScalar
-
 from sct.findings import DetectionContext
 
 
@@ -100,8 +98,10 @@ def validate_options(cleaner, schema: FieldSchema | None, context: DetectionCont
 def process_value(cleaner, value, path=(), *, schema=None, context=None, rule=None):
     """Use the common core for hints and full-value protection. Missing paths are optional."""
     rule = rule or (schema.rule_at(path) if schema is not None else None)
-    if rule is not None and rule.mode == 'protect_value' and isinstance(value, NumpyScalar):
-        value = value.item()
+    if rule is not None and rule.mode == 'protect_value':
+        from numpy import generic  # here, so that import sct does not load NumPy
+        if isinstance(value, generic):
+            value = value.item()
     if rule is not None and value is not None and not isinstance(value, str):
         if rule.mode != 'protect_value' or type(value) not in (int, float, bool):
             raise ValueError('Selected fields require text or finite numeric and boolean scalars')
