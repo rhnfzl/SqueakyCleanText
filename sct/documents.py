@@ -1,6 +1,7 @@
 """Clean extracted document text while preserving safe layout provenance."""
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Set
 from dataclasses import dataclass, field
 import math
@@ -207,6 +208,7 @@ def _clean_document(document: ExtractedDocument, cleaner: TextCleaner,
     rendered = processed.rendered_edits
     boundaries = {position for edit in rendered for position in (edit.start, edit.end)}
     ranges = document.source_ranges
+    starts, stops = tuple(start for start, _ in ranges), tuple(stop for _, stop in ranges)
     texts = [''] * len(ranges)
     separators = [''] * len(ranges)
     index = 0
@@ -217,8 +219,11 @@ def _clean_document(document: ExtractedDocument, cleaner: TextCleaner,
             end += 1
         if projection.mapping_quality == 'unavailable':
             raise ValueError('Document projection is unavailable for this transformation')
-        touched = [i for i, (start, stop) in enumerate(ranges)
-                   if any(r.start < stop and start < r.end for r in projection.ranges)]
+        # Ranges are ordered, so only this slice of elements can overlap the projection.
+        first = bisect_right(stops, projection.ranges[0].start)
+        last = bisect_left(starts, projection.ranges[-1].end)
+        touched = [i for i in range(first, last)
+                   if any(r.start < stops[i] and starts[i] < r.end for r in projection.ranges)]
         if len(touched) > 1:
             # Only actual rendered edits prove an association across element boundaries.
             if not any(edit.start <= index and end <= edit.end
