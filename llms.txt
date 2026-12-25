@@ -169,6 +169,7 @@ gliner_threshold=None               # GLiNER cut (0..1); None = 0.4, or 0.3 in P
 ner_batch_size=8                    # NER chunks per forward pass, batched across process_batch docs; 1 = 0.7.1 pattern
 onnx_intra_op_threads=None          # ONNX Runtime threads per inference (None = ORT default, all cores); set to cap CPU use
 onnx_inter_op_threads=None          # ONNX Runtime inter-op threads (None = ORT default; rarely needed)
+onnx_allow_spinning=True            # False = idle ONNX Runtime threads sleep instead of busy-waiting: less CPU time, same output, latency may change
 ner_device=None                     # None = auto (CUDA when available) | 'cpu' | 'cuda'
 cuda_device_id=0                    # GPU index for ONNX/torch/GLiNER (and GLiClass with ner_device='cuda')
 onnx_cuda_provider_options=None     # extra CUDAExecutionProvider options, e.g. {'gpu_mem_limit': 8 << 30}

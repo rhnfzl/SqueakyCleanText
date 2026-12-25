@@ -226,6 +226,7 @@ new_cfg = dataclasses.replace(cfg, check_ner_process=False)
 | `ner_batch_size` | `8` | NER chunks per model forward pass, batched across the documents of a `process_batch` call (must be >= 1). `1` = 0.7.1 call pattern and exact scores, and less memory; which is faster depends on the CPU, so measure |
 | `onnx_intra_op_threads` | `None` | ONNX Runtime threads per inference (`None` = ORT default: every physical core, ignoring CPU affinity). Set it to cap CPU use; fewer threads is usually slower |
 | `onnx_inter_op_threads` | `None` | ONNX Runtime inter-op threads (`None` = ORT default). Only matters with ORT parallel execution mode, so `onnx_intra_op_threads` is the usual knob |
+| `onnx_allow_spinning` | `True` | `True` = ONNX Runtime default: idle threads busy-wait for a short time after each step. `False` = they sleep, which uses less CPU time and gives the same output, but can change latency. For SCT's own ONNX NER models, not GLiNER. See [CPU time](PERFORMANCE.md#cpu-time) |
 | `ner_device` | `None` | NER device: `None` = auto (CUDA when available, else CPU; never the Apple GPU), `'cpu'`, `'cuda'`, `'mps'` (Apple GPU for torch NER and GLiNER in torch mode; ONNX stays on CPU; CPU fallback adds `mps_fallback`). GLiClass moves to the GPU only with `'cuda'` |
 | `cuda_device_id` | `0` | GPU index for ONNX, torch, GLiNER and GLiClass when on CUDA |
 | `onnx_cuda_provider_options` | `None` | Extra `CUDAExecutionProvider` options, e.g. `{"gpu_mem_limit": 8 << 30}`; passed to ONNX Runtime unchecked. See [Shared GPUs](PERFORMANCE.md#shared-gpus) |

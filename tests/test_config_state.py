@@ -126,3 +126,14 @@ def test_pickle_state_keeps_its_shape(kwargs, frozen, label_map):
     assert cfg._plain_state() == state
     assert not any(isinstance(value, MappingProxyType) for value in state.values())
     assert copy.deepcopy(cfg) == cfg  # through __getstate__ and __setstate__, as pickle is
+
+
+def test_allow_spinning_default_keeps_existing_digests():
+    from sct.routing import routing_config_digest
+
+    cfg = TextCleanerConfig(check_ner_process=False)
+    off = dataclasses.replace(cfg, onnx_allow_spinning=False)
+    assert "onnx_allow_spinning" not in cfg._plain_state(omit_defaults_for_digest=True)
+    assert routing_config_digest(cfg) != routing_config_digest(off)
+    with pytest.raises(ValueError, match="onnx_allow_spinning"):
+        TextCleanerConfig(check_ner_process=False, onnx_allow_spinning="false")
