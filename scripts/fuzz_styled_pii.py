@@ -920,13 +920,10 @@ def _shrink_all(case, still_fails):
 
 
 def _seconds(cl, text):
-    """Best-of-two CPU time: wall time also counts waiting for a core, which fails under parallel tests."""
-    best = float("inf")
-    for _ in range(2):
-        start = time.process_time()
-        cl.process(text)
-        best = min(best, time.process_time() - start)
-    return best
+    """CPU time: wall time also counts waiting for a core, which fails under parallel tests."""
+    start = time.process_time()
+    cl.process(text)
+    return time.process_time() - start
 
 
 def _record(run, doc, check, mode, output, **extra):
@@ -948,9 +945,14 @@ def _slow(run):
     rng = random.Random(f"{run.case['seed']}-slow-{run.preset}")  # noqa: S311
     left = rng.choice("aZ7" + "".join(word[-1] for word in run.doc.split()))
     chars = rng.choices(STYLED_PUNCT + list("@.-_+:/?=&#%~"), k=8000)
-    small, large = (_seconds(run.placeholder, left + "".join(chars[:n]) + " ") for n in (2000, 8000))
-    if large <= 8 * small + 0.05:
-        return []
+    small = large = float("inf")
+    for _ in range(2):  # noise only adds time: a first run within the limit is enough, best of two before a report
+        large = min(large, _seconds(run.placeholder, left + "".join(chars) + " "))
+        if large <= 0.05:
+            return []  # within the limit whatever the small one takes
+        small = min(small, _seconds(run.placeholder, left + "".join(chars[:2000]) + " "))
+        if large <= 8 * small + 0.05:
+            return []
     return [_record(run, left + "".join(chars) + " ", "slow", "placeholder",
                     f"{small:.3f}s -> {large:.3f}s", signature=f"slow|{run.preset}{run.suffix}")]
 
