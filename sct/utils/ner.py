@@ -72,9 +72,16 @@ class _LoadedTokenModel:
 _LIVE_NER: "weakref.WeakSet[GeneralNER]" = weakref.WeakSet()
 _FORK_PINNED: list = []
 
+# ONNX models that live cleaners share, one load lock per key. Weak: the last cleaner frees the model.
+_SHARED_MODELS: "weakref.WeakValueDictionary[str, _LoadedTokenModel]" = weakref.WeakValueDictionary()
+_SHARED_LOCKS: dict[str, threading.Lock] = {}
+
 
 def _pin_live_ner_in_child():
+    global _SHARED_MODELS, _SHARED_LOCKS
     _FORK_PINNED.extend(_LIVE_NER)
+    # An inherited session can hang and an inherited lock can be held, so the child loads its own.
+    _SHARED_MODELS, _SHARED_LOCKS = weakref.WeakValueDictionary(), {}
 
 
 if hasattr(os, "register_at_fork"):
@@ -84,6 +91,20 @@ if hasattr(os, "register_at_fork"):
 class ModelLoadError(Exception):
     """Raised when model loading fails"""
     pass
+
+
+def _load_onnx_model(model_name: str, share: bool, **options: Any) -> _LoadedTokenModel:
+    """Load an ONNX model, or reuse the one a live cleaner loaded with the same *options*."""
+    from sct.utils.onnx_pipeline import load_onnx_ner_model
+    # A branch or tag can move, so only a full commit hash names one fixed model.
+    if not (share and re.fullmatch(r'[0-9a-f]{40}', options['revision'] or '')):
+        return _LoadedTokenModel(*load_onnx_ner_model(model_name, **options))
+    key = repr((model_name, options))  # every loader option is part of the key
+    with _SHARED_LOCKS.setdefault(key, threading.Lock()):
+        model = _SHARED_MODELS.get(key)
+        if model is None:
+            model = _SHARED_MODELS[key] = _LoadedTokenModel(*load_onnx_ner_model(model_name, **options))
+        return model
 
 
 def _presidio_type_map(legacy_type_names: bool, label_map: Mapping[str, str] | None) -> dict[str, str]:
@@ -377,17 +398,16 @@ class GeneralNER:
                 self._loaded_models[lang_key] = shared
                 return
             try:
-                pipeline_obj: Callable[..., list]
                 if self.cfg.ner_backend in TORCH_BACKENDS:
                     from sct.utils.torch_pipeline import load_torch_ner_model
-                    pipeline_obj, tok = load_torch_ner_model(
+                    loaded = _LoadedTokenModel(*load_torch_ner_model(
                         model_name, device=self._torch_device,
                         revision=(self.cfg.torch_ner_model_revisions or {}).get(lang_key),
-                    )
+                    ))
                 else:
-                    from sct.utils.onnx_pipeline import load_onnx_ner_model
-                    pipeline_obj, tok = load_onnx_ner_model(
+                    loaded = _load_onnx_model(
                         model_name,
+                        self.cfg.onnx_share_models,
                         device=self.device,
                         revision=(self.cfg.ner_model_revisions or {}).get(lang_key),
                         intra_op_threads=self.cfg.onnx_intra_op_threads,
@@ -395,8 +415,8 @@ class GeneralNER:
                         cuda_device_id=self.cfg.cuda_device_id,
                         cuda_provider_options=dict(self.cfg.onnx_cuda_provider_options or {}),
                     )
-                self._record_provenance(lang_key, pipeline_obj)
-                self._loaded_models[lang_key] = _LoadedTokenModel(pipeline_obj, tok)
+                self._record_provenance(lang_key, loaded.pipeline)
+                self._loaded_models[lang_key] = loaded
             except Exception as e:  # a missing extra too: docs/API.md promises this type, the message names the install
                 raise ModelLoadError(
                     f"Model loading failed for {lang_key} ({model_name}): {e}"
@@ -928,7 +948,5 @@ class GeneralNER:
             for model in self._loaded_models.values():
                 pipe = model.pipeline
                 if hasattr(pipe, 'cleanup'):
-                    pipe.cleanup()  # torch
-                elif hasattr(pipe, '_session'):
-                    del pipe._session  # ONNX
+                    pipe.cleanup()  # torch; ONNX sessions may still serve another cleaner
         gc.collect()
