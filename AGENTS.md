@@ -34,6 +34,19 @@ Each version in `CHANGELOG.md` starts with a short summary (5-10 lines) before i
 line on breaking changes. The publish workflow puts only this summary, plus a link to the
 full changelog, on the GitHub release page. Keep all detail in the `###` sections.
 
+## Running tests
+
+While you work, run only the test files that cover your change: `.venv/bin/pytest tests/test_<area>.py -q`.
+Run the whole suite once before you finish, with the same workers as CI:
+
+```sh
+.venv/bin/pytest tests/ -n 4 --dist loadfile --no-loadscope-reorder --max-worker-restart=0 -q -rf
+```
+
+If `-n` is an unknown option, run `uv sync --locked --inexact --extra dev --extra test` first (`--inexact` keeps
+the other extras you installed). Four workers need about 6 GB of memory, so only one agent at a time runs the
+whole suite. Send quick commands in a separate tool call: in the same batch they wait for the suite.
+
 ## One-minute GitHub CI budget
 
 The goal is a maximum of 60 seconds from the first required PR workflow entering
