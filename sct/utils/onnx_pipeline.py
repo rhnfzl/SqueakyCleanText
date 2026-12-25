@@ -71,9 +71,11 @@ class TokenizerWrapper:
         self._model_max_length = model_max_length
         # Chunk planning must see every token: a truncating tokenizer.json would
         # hide the text past max_length and leave it out of model input.
-        self._counter = Tokenizer.from_str(tokenizer.to_str())
-        self._counter.no_truncation()
-        self._counter.no_padding()  # fixed padding would count every text as max_length tokens
+        self._counter = tokenizer
+        if truncation or tokenizer.padding:  # a copy costs as much memory as the tokenizer itself
+            self._counter = Tokenizer.from_str(tokenizer.to_str())
+            self._counter.no_truncation()
+            self._counter.no_padding()  # fixed padding would count every text as max_length tokens
 
     @property
     def max_len_single_sentence(self) -> int:
