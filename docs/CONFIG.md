@@ -201,7 +201,7 @@ new_cfg = dataclasses.replace(cfg, check_ner_process=False)
 |-------|---------|-------------|
 | `ner_backend` | `'onnx'` | Backend: `onnx`, `torch`, `gliner`, `ensemble_onnx`, `ensemble_torch`, `presidio_gliner` |
 | `ner_mode` | `'standard'` | `'standard'` or `'pii'` (auto-configures GLiNER for PII detection) |
-| `gliner_onnx` | `False` | Load the GLiNER model from its pre-built ONNX weights on the Hub (uni-encoder models only). PII mode sets it when `ner_backend` is `'onnx'` |
+| `gliner_onnx` | `False` | Load the GLiNER model from `model.onnx` at the root of the model repo (uni-encoder models only). Without that file, SCT logs a warning and loads the PyTorch weights. PII mode sets it when `ner_backend` is `'onnx'` |
 | `gliclass_onnx` | `False` | Must stay `False`: the gliclass package has no ONNX loader, so `True` raises `ValueError` |
 | `replacement_mode` | `'placeholder'` | `'placeholder'`, `'synthetic'` (Faker), or `'reversible'` (indexed placeholders + deanonymize map) |
 | `synthetic_seed` | `42` | Base seed for `replacement_mode='synthetic'` |
