@@ -250,7 +250,8 @@ Install only the profile your application uses:
 Use `uv sync --locked --extra dev --extra test --extra secrets`, then run
 `SCT_OPTIONAL_PROFILE=secrets .venv/bin/python -m pytest tests/test_optional_profiles.py -v -s`.
 Replace `secrets` with the selected profile. The test prints the installed version and module path from that environment.
-The optional workflow exercises each profile on Python 3.12, 3.13 and 3.14.
+The weekly and manual optional workflow runs exercise each profile on Python 3.12, 3.13 and 3.14.
+Pull requests run 3.12 and 3.14 only.
 A configured CI matrix does not prove those jobs passed. Local evidence and remaining checks are recorded in
 `evaluation/improvements/baseline-manifest.json` and the P0 implementation report.
 
