@@ -12,6 +12,7 @@ from sct.adapters import (
     process_json,
     process_rag_chunks,
 )
+from sct.privacy import DetectedEntity, EntityFinding, NERProcessingResult
 from sct.signals import PUBLIC_VIEW_KEYS
 from sct.utils.process_result import ProcessResult
 
@@ -238,3 +239,129 @@ def test_structured_result_default_signals_has_every_key():
 
     assert signals["sensitive"] is False
     assert tuple(signals) == PUBLIC_VIEW_KEYS
+
+
+def _record_batches(monkeypatch):
+    """The texts of every process_batch call; process() makes one call per text."""
+    calls = []
+    process_batch = TextCleaner.process_batch
+
+    def recorded(self, texts, *args, **kwargs):
+        calls.append(list(texts))
+        return process_batch(self, texts, *args, **kwargs)
+
+    monkeypatch.setattr(TextCleaner, "process_batch", recorded)
+    return calls
+
+
+# Each returns (cleaned texts, [(position, finding)]) for the strings in *values*.
+def _json_texts(cleaner, values):
+    result = process_json(cleaner, values)
+    return result.value, [(f.path[0], f.finding) for f in result.findings]
+
+
+def _rag_texts(cleaner, values):
+    chunks = process_rag_chunks(cleaner, (RAGChunk(str(i), value, {}) for i, value in enumerate(values)))
+    return [c.text for c in chunks], [(i, f) for i, c in enumerate(chunks) for f in c.findings]
+
+
+def _frame_texts(cleaner, values):
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame({"text": pd.Series(values, dtype=object)})
+    result = process_dataframe(cleaner, frame, columns="text")
+    return list(result.frame["text"]), [(f.path[0], f.finding) for f in result.findings]
+
+
+ADAPTERS = pytest.mark.parametrize("run", [_json_texts, _rag_texts, _frame_texts])
+
+
+@ADAPTERS
+def test_adapters_clean_distinct_texts_in_batches(monkeypatch, run):
+    monkeypatch.setattr("sct.adapters._BATCH_TEXTS", 2)
+    values = ["a@example.com", "Call +1-202-555-0147", "", "Call +1-202-555-0147", "plain"]
+    calls = _record_batches(monkeypatch)
+
+    texts, _ = run(_regex_cleaner(), values)
+
+    assert texts == ["<EMAIL>", "Call <PHONE>", "", "Call <PHONE>", "plain"]
+    assert max(map(len, calls)) == 2  # never more than one slice at a time
+
+
+@ADAPTERS
+def test_adapters_clean_a_long_text_alone(monkeypatch, run):
+    long = "word " * 200
+    calls = _record_batches(monkeypatch)
+
+    run(_regex_cleaner(), ["short", long, "plain", long])
+
+    assert [call for call in calls if call != [""]] == [["short", "plain"], [long]]
+
+
+class _OneNameNer:
+    """Finds "John" without a model and records how many texts each call gets."""
+
+    device = "cpu"
+
+    def __init__(self):
+        self.calls = []
+
+    def uses_fallback_models(self, language):
+        return False
+
+    def models_for(self, language):
+        return []
+
+    def ner_process_batch_detailed(self, texts, languages, **kwargs):
+        self.calls.append(len(texts))
+        finding = EntityFinding(DetectedEntity("PERSON", 0.9, "John", 0, 4), "placeholder", "policy-rule")
+        return [NERProcessingResult(text.replace("John", "<PERSON>"), (finding,) if "John" in text else ())
+                for text in texts]
+
+
+@ADAPTERS
+def test_adapters_run_ner_once_and_report_findings_per_occurrence(run):
+    cleaner = TextCleaner(_regex_cleaner().cfg, include_entities=True)
+    cleaner.GeneralNER = _OneNameNer()
+
+    texts, findings = run(cleaner, ["John called", "plain", "John called"])
+
+    assert texts == ["<PERSON> called", "plain", "<PERSON> called"]
+    assert [(i, f.entity.text) for i, f in findings] == [(0, "John"), (2, "John")]
+    assert max(cleaner.GeneralNER.calls) == 2 and sum(cleaner.GeneralNER.calls) == 2
+
+
+@pytest.mark.parametrize("run", [_json_texts, _frame_texts])
+def test_adapters_skip_missing_and_non_string_values(monkeypatch, run):
+    calls = _record_batches(monkeypatch)
+
+    texts, _ = run(_regex_cleaner(), ["a@example.com", None, 7, "a@example.com", True])
+
+    assert texts == ["<EMAIL>", None, 7, "<EMAIL>", True]
+    assert calls == [["a@example.com"]]
+
+
+@ADAPTERS
+@pytest.mark.parametrize("per_document", [True, False])
+def test_adapters_keep_the_fakes_of_a_process_loop(run, per_document):
+    pytest.importorskip("faker")
+    cfg = replace(_regex_cleaner().cfg, replacement_mode="synthetic", synthetic_per_document=per_document)
+    values = ["b@example.com", "a@example.com", "b@example.com"]
+    loop = TextCleaner(cfg)
+
+    texts, _ = run(TextCleaner(cfg), values)
+
+    assert texts == [loop.process(value).lm_text for value in values]
+    assert (texts[0] == texts[2]) is per_document
+
+
+@ADAPTERS
+def test_adapters_call_user_code_once_per_text(run):
+    values = ["a@example.com", "plain", "a@example.com"]
+    metrics, steps = [], []
+
+    run(TextCleaner(_regex_cleaner().cfg, metrics_callback=metrics.append), values)
+    run(TextCleaner(replace(_regex_cleaner().cfg, custom_pipeline_steps=(
+        lambda text: steps.append(text) or text,))), values)
+
+    assert len(metrics) == 3
+    assert steps == ["<EMAIL>", "plain", "<EMAIL>"]
