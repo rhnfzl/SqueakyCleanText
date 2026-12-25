@@ -1,10 +1,9 @@
 import asyncio
 import gc
-import re
 import unittest
 import string
 from types import MappingProxyType
-from hypothesis import example, given, settings
+from hypothesis import example, given, settings, strategies as st
 from hypothesis.strategies import text, from_regex
 from faker import Faker
 from tests.helpers import assert_near_linear, bare_ner
@@ -44,12 +43,23 @@ This text has some   extra   spaces and isolated l e t t e r s.
 """
 
 
-# EMAIL_REGEX with short repeats, so Hypothesis draws short addresses. Unbounded, it spent minutes on
-# oversized draws it then discarded. Each draw is still a full EMAIL_REGEX match; both local-part branches stay.
-SHORT_EMAIL_REGEX = re.compile(
-    constants.EMAIL_REGEX.pattern.replace("{64,}", "{64,70}").replace("{0,63}?", "{0,8}?").replace(")*", "){0,2}"),
-    constants.EMAIL_REGEX.flags,
-)
+PLAIN = st.sampled_from("abzAZ019")
+# Any script, with the characters that glue scripts together or join letters inside a word.
+WIDE = st.characters(categories=("L", "M", "N")) | st.sampled_from("abz09\u0e01\u4e2d\u30a2\u00e9\u0915\u200c\u200d\u00b7")
+
+
+def _emails(letter):
+    """Addresses built from parts, kept when EMAIL_REGEX matches them whole. Hypothesis needs about 30 times the
+    CPU to draw from EMAIL_REGEX itself, because it lists the 100,000 characters of each label class."""
+    run = st.text(letter, min_size=1, max_size=6)
+    local = (st.text(letter | st.sampled_from("!#$%&'*+-._"), min_size=1, max_size=12)
+             | st.text(st.sampled_from("ab-+_"), min_size=64, max_size=70))
+    separator = st.sampled_from(["@", "@", "(at)", "[AT]", "<at>", "{At}", "[at)"])
+    label = st.lists(run, min_size=1, max_size=3).map("-".join)
+    host = st.lists(label, min_size=1, max_size=5).map(".".join)
+    tld = st.text(letter.filter(str.isalpha), min_size=2, max_size=6)
+    punycode = st.text(st.sampled_from("abz019-"), max_size=6).map("xn--{}a".format)
+    return st.builds("{}{}{}.{}".format, local, separator, host, tld | punycode).filter(constants.EMAIL_REGEX.fullmatch)
 
 
 class TextCleanerTest(unittest.TestCase):
@@ -93,10 +103,9 @@ class TextCleanerTest(unittest.TestCase):
 
     # --- Regex tests (non-NER, always run) ---
 
-    # Derandomized: Hypothesis can replay draws from this regex inconsistently, which fails with no wrong output.
     @settings(deadline=None, derandomize=True)
-    @given(from_regex(SHORT_EMAIL_REGEX, fullmatch=True))
-    # Sizes the short generator no longer reaches: long local parts, many labels, a long host.
+    @given(_emails(PLAIN) | _emails(WIDE))
+    # Sizes the generator does not reach: longer local parts, many labels, a long host.
     @example("a" * 40 + "@example.com")
     @example("a" * 100 + "@example.com")
     @example("a@" + "b." * 7 + "com")

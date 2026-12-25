@@ -377,7 +377,7 @@ For an optional pre-commit hook, run the Ruff command above from your local Git 
 Run the full core suite before a larger change.
 
 ```sh
-.venv/bin/pytest tests/ --cov=sct --cov-report=xml --cov-fail-under=85 -v -rs --durations=20
+.venv/bin/pytest tests/ -n 4 --dist loadfile --no-loadscope-reorder --max-worker-restart=0 --cov=sct --cov-report=xml --cov-fail-under=85 -v -rs --durations=20
 ```
 
 
