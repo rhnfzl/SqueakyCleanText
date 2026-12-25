@@ -258,7 +258,7 @@ class TextCleanerConfig:
     gliclass_onnx: bool = False
 
     # Plugin: user-provided pipeline steps, each callable (text: str) -> str.
-    # Appended to the pre-NER pipeline in _init_pipeline(), so they run before NER.
+    # Appended to the pre-NER steps in TextCleaner._steps_before_ner(), so they run before NER.
     custom_pipeline_steps: tuple = ()
 
     # Language extensibility — extend Lingua detection, stopwords, dates, NER

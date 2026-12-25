@@ -14,11 +14,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Keep model files inside each model's own cache folder, which is the only folder the jobs save.
+  HF_HUB_DISABLE_SHARED_BLOBS: "1"
+
 jobs:
   checks:
     if: github.event_name != 'push' || github.ref_name != 'main'
     name: Python static checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
     - uses: actions/checkout@v4
 
@@ -49,6 +54,8 @@ jobs:
   build:
     name: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'Seed default-branch test caches' || format('build ({0})', matrix.python-version) }}
     runs-on: ubuntu-latest
+    # Longer than a slow run plus the 1200 s pytest timeout, so a hung test reports its traceback first.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -75,7 +82,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: ~/.cache/huggingface/hub/models--protectai--bert-base-NER-onnx
-        key: test-ner-model-v1-${{ runner.os }}-${{ hashFiles('tests/conftest.py') }}
+        key: test-ner-model-v2-${{ runner.os }}-${{ hashFiles('tests/conftest.py') }}
 
     - name: Install locked test dependencies
       run: uv sync --locked --extra dev --extra test
@@ -131,6 +138,7 @@ jobs:
   linux-workers:
     if: github.event_name != 'push' || github.ref_name != 'main'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -157,7 +165,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: ~/.cache/huggingface/hub/models--protectai--bert-base-NER-onnx
-        key: test-ner-model-v1-${{ runner.os }}-${{ hashFiles('tests/conftest.py') }}
+        key: test-ner-model-v2-${{ runner.os }}-${{ hashFiles('tests/conftest.py') }}
 
     - name: Install locked adapter dependencies
       run: uv sync --locked --extra dev --extra test --extra datasets --extra corpus --extra langchain --extra haystack

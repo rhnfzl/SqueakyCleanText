@@ -1,4 +1,4 @@
-"""The GLiNER2 SDK must receive the requested snapshot, even when it ignores kwargs."""
+"""GLiNER and GLiNER2 must receive the requested snapshot; GLiNER downloads skip the unused onnx/ folder."""
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -49,3 +49,51 @@ def test_gliner2_missing_revision_never_falls_back_to_default_weights(model_file
     monkeypatch.setattr('huggingface_hub.snapshot_download', missing)
     with pytest.raises(OSError, match='Requested snapshot'):
         GLiNERAdapter('caller/model', revision='a' * 40, variant='gliner2')
+
+
+@pytest.fixture
+def gliner_sources(monkeypatch):
+    sources = []
+    class SDK:
+        @staticmethod
+        def from_pretrained(repo_or_dir, load_onnx_model=False, **kwargs):
+            sources.append(repo_or_dir)
+            if load_onnx_model:
+                raise FileNotFoundError('no model.onnx at the repo root')
+            return SimpleNamespace()
+    monkeypatch.setitem(sys.modules, 'gliner', SimpleNamespace(GLiNER=SDK))
+    return sources
+
+
+@pytest.mark.parametrize('onnx', [False, True])
+@pytest.mark.parametrize('revision', [None, 'a' * 40])
+def test_gliner_hub_download_skips_onnx_folder(gliner_sources, monkeypatch, revision, onnx):
+    calls = []
+    def snapshot(repo_id, **kwargs):
+        calls.append((repo_id, kwargs))
+        return '/snapshot'
+    monkeypatch.setattr('huggingface_hub.snapshot_download', snapshot)
+    GLiNERAdapter('caller/model', revision=revision, onnx=onnx)
+    assert calls == [('caller/model', {'revision': revision, 'ignore_patterns': ['onnx/*']})]
+    assert set(gliner_sources) == {'/snapshot'}
+
+
+def test_gliner_local_folder_never_asks_the_hub(gliner_sources, monkeypatch, tmp_path):
+    def forbidden(*args, **kwargs):
+        raise AssertionError('A local folder must not resolve a Hub snapshot')
+    monkeypatch.setattr('huggingface_hub.snapshot_download', forbidden)
+    GLiNERAdapter(str(tmp_path), revision='a' * 40)
+    assert gliner_sources == [str(tmp_path)]
+
+
+def test_gliner_loads_offline_from_a_warm_cache(gliner_sources, monkeypatch, tmp_path):
+    repo = tmp_path / 'models--caller--model'
+    snapshot = repo / 'snapshots' / ('a' * 40)
+    snapshot.mkdir(parents=True)
+    (snapshot / 'gliner_config.json').write_text('{}')
+    (repo / 'refs').mkdir()
+    (repo / 'refs' / 'main').write_text('a' * 40)
+    monkeypatch.setattr('huggingface_hub.constants.HF_HUB_CACHE', str(tmp_path))
+    monkeypatch.setattr('huggingface_hub.constants.HF_HUB_OFFLINE', True)
+    GLiNERAdapter('caller/model')
+    assert [Path(source).resolve() for source in gliner_sources] == [snapshot.resolve()]

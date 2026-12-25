@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import sys
 
 import pytest
 
@@ -70,6 +71,39 @@ def test_separators_empty_elements_and_unicode_ranges():
     result = clean(source, cleaner())
     assert result.text == source.text
     assert [e.text for e in result.elements] == ['é😀', '', 'unchanged']
+
+
+@pytest.mark.parametrize(('parts', 'expected'), [
+    # An edit across element borders lands in the first nonempty element it covers.
+    ([('', ''), ('to a@exam', ''), ('', ''), ('ple', ''), ('.com', ''), ('', ' '), ('end', '')],
+     ['', 'to <EMAIL>', '', '', '', '', 'end']),
+    # An empty element strictly inside a collapsed whitespace run owns that run.
+    ([('one', '\n'), ('', '\n'), ('two', '')], ['one', ' ', 'two']),
+])
+def test_edits_across_element_borders_with_empty_elements(parts, expected):
+    Element, Document, clean, _ = api()
+    source = Document(tuple(Element(f'e{i}', text, separator=separator) for i, (text, separator) in enumerate(parts)))
+    result = clean(source, cleaner(check_normalize_whitespace=True, replacement_mode='placeholder'))
+    assert [e.text for e in result.elements] == expected
+
+
+def test_element_lookup_does_not_scan_every_element_per_character():
+    Element, Document, clean, _ = api()
+    source = Document(tuple(Element(f'e{i}', 'plain words in one paragraph') for i in range(60)))
+    calls = 0
+
+    def count(frame, event, arg):
+        nonlocal calls
+        calls += event == 'call' and frame.f_code.co_filename == clean.__code__.co_filename
+
+    previous = sys.getprofile()
+    sys.setprofile(count)
+    try:
+        result = clean(source, cleaner())
+    finally:
+        sys.setprofile(previous)
+    assert result.text == source.text
+    assert calls < 20 * len(source.text)
 
 
 @pytest.mark.parametrize('kwargs', [dict(id='private@example.com', text='x'), dict(id='e0', text=1),

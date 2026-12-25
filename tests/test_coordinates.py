@@ -1,6 +1,7 @@
 """Source provenance remains honest across explicit and opaque edits."""
 
 import json
+import random
 
 import pytest
 
@@ -99,3 +100,57 @@ def test_private_isolation_rejects_opaque_and_nonmonotone_maps():
                                   Projection((TextRange(0, 1),), 'covering')))
     assert not nonmonotone._is_isolated(0, 1)
     assert nonmonotone.project(0, 1).mapping_quality == 'covering'
+
+
+def test_replace_many_matches_repeated_replace():
+    rnd = random.Random(0)  # noqa: S311 (test data)
+    for _ in range(500):
+        mapping = SourceMap.identity(''.join(rnd.choices('ab \n\U0001f600', k=rnd.randrange(25))))
+        for _ in range(3):  # later rounds edit covering and unavailable origins
+            cuts = sorted(rnd.choices(range(len(mapping._text) + 1), k=2 * rnd.randrange(5)))
+            edits = [(start, end, rnd.choice((mapping._text[start:end], ''.join(rnd.choices('ab z', k=rnd.randrange(4))))))
+                     for start, end in zip(cuts[::2], cuts[1::2])]
+            expected = mapping
+            for edit in reversed(edits):
+                expected = expected.replace(*edit)
+            mapping = mapping.replace_many(edits)
+            assert (mapping._text, mapping._origins) == (expected._text, expected._origins)
+
+
+@pytest.mark.parametrize('edits', [
+    [(0, 2, 'x'), (1, 3, 'y')],
+    [(2, 3, 'x'), (0, 1, 'y')],
+    [(0, 2, 'ab'), (1, 3, 'y')],  # the unchanged first edit still counts
+    [(0, 1, 'x'), (2, 4, 'y')],
+    [(0, 1, 'x'), (1, 2, None)],
+])
+def test_replace_many_rejects_invalid_edits(edits):
+    with pytest.raises(ValueError):
+        SourceMap.identity('abc').replace_many(edits)
+
+
+def test_replace_many_keeps_the_map_when_nothing_changes():
+    mapping = SourceMap.identity('abc')
+    assert mapping.replace_many([]) is mapping
+    assert mapping.replace_many([(0, 1, 'a'), (1, 3, 'bc')]) is mapping
+
+
+@pytest.mark.parametrize('text,options', [
+    ('a@example.com  <br>  ', {}),
+    ('<b>a@example.com</b>  ', {'html_fragment_adapter': True}),
+    ('caf\u00e9 a@example.com ', {'check_to_ascii_unicode': True}),
+])
+def test_unified_mode_does_not_build_one_map_per_edit(monkeypatch, text, options):
+    from sct import TextCleaner, TextCleanerConfig
+
+    cleaner = TextCleaner(TextCleanerConfig(
+        pii_processing='unified', check_ner_process=False, language='en', **options))
+    built = []
+    init = SourceMap.__init__
+    monkeypatch.setattr(SourceMap, '__init__', lambda self, *args: built.append(1) or init(self, *args))
+    counts = []
+    for repeat in (2, 20):
+        built.clear()
+        cleaner.process(text * repeat)
+        counts.append(len(built))
+    assert counts[0] == counts[1]

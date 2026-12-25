@@ -61,11 +61,9 @@ def _whole_edit(mapping, transform, *, preserve_lines=False):
 
 
 def _sub(mapping, pattern, replacement):
-    matches = list(pattern.finditer(mapping._text))
-    for match in reversed(matches):
-        value = replacement(match) if callable(replacement) else replacement
-        mapping = mapping.replace(match.start(), match.end(), value)
-    return mapping
+    return mapping.replace_many(
+        (match.start(), match.end(), replacement(match) if callable(replacement) else replacement)
+        for match in pattern.finditer(mapping._text))
 
 
 def _canonical(cleaner: TextCleaner, text: str) -> SourceMap:
@@ -73,8 +71,7 @@ def _canonical(cleaner: TextCleaner, text: str) -> SourceMap:
     mapping = SourceMap.identity(text)
     edits = fragment_edits(text) if cfg.html_fragment_adapter else ()
     preserve_lines = bool(edits)
-    for start, end, replacement in reversed(edits):
-        mapping = mapping.replace(start, end, replacement)
+    mapping = mapping.replace_many(edits)
     if cfg.check_fix_bad_unicode:
         # Whole-stage repair has a proven cover, but no claimed character alignment.
         mapping = _whole_edit(mapping, cleaner._fix_bad_unicode, preserve_lines=preserve_lines)
@@ -82,8 +79,7 @@ def _canonical(cleaner: TextCleaner, text: str) -> SourceMap:
         transform = cleaner._text_normaliser.to_ascii_unicode
         parts = [transform(char) for char in mapping._text]
         if ''.join(parts) == transform(mapping._text):
-            for i in reversed(range(len(parts))):
-                mapping = mapping.replace(i, i + 1, parts[i])
+            mapping = mapping.replace_many((i, i + 1, part) for i, part in enumerate(parts))
         else:
             mapping = _whole_edit(mapping, transform, preserve_lines=preserve_lines)
     if cfg.check_remove_emoji:
@@ -140,7 +136,8 @@ class UnifiedProcessor:
     """Keep provider instances on the process and thread that created them; threads share the built-in NER models."""
 
     def __init__(self, cleaner: TextCleaner):
-        self.cleaner = cleaner
+        # Not the cleaner itself: a reference back would keep a dropped cleaner's models in memory.
+        self._registry, self._cfg = cleaner._detector_registry, cleaner.cfg
         self._local = threading.local()
         # Keyed by process id: a forked child loads its own models and never waits for a load of its parent.
         self._ner: dict[int, Future[Detector]] = {}
@@ -155,7 +152,7 @@ class UnifiedProcessor:
         self._ner = other._ner
 
     def _create(self, spec: DetectorSpec) -> Detector:
-        registry, cfg = self.cleaner._detector_registry, self.cleaner.cfg
+        registry, cfg = self._registry, self._cfg
         if spec.name != 'builtin_ner' or spec.options:  # create() rejects NER options
             return registry.create(spec, cfg)
         pid, own = os.getpid(), Future[Detector]()
@@ -189,8 +186,9 @@ class UnifiedProcessor:
             selected.append((index, self._local.detectors[index]))
         return tuple(selected)
 
-    def process(self, text: str, context: DetectionContext, *, protect_value: tuple[str, ...] = ()) -> UnifiedDocument:
-        cleaner, cfg = self.cleaner, self.cleaner.cfg
+    def process(self, cleaner: TextCleaner, text: str, context: DetectionContext, *,
+                protect_value: tuple[str, ...] = ()) -> UnifiedDocument:
+        cfg = cleaner.cfg
         started = time.perf_counter()
         if not text or text.isspace():
             empty_metadata = cleaner._empty_metadata(text)
@@ -382,8 +380,7 @@ class UnifiedProcessor:
             rendered_edits.append(RenderedEdit(output_start, output_start + len(value),
                                                projection, decision.action, isolated))
             output_delta += len(value) - (end - start)
-        for start, end, value in reversed(replacements):
-            mapping = mapping.replace(start, end, value)
+        mapping = mapping.replace_many(replacements)
         metadata: ProcessMetadata = {
             'source_chars': len(text), 'regex_counts': {}, 'entity_counts': {},
             'language_confidence': confidence, 'language_source': source,

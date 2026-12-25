@@ -851,6 +851,17 @@ class TestPIIMode:
         assert "credit_card_number" in labels_set
         assert "social_security_number" in labels_set
 
+    @pytest.mark.parametrize("onnx", [False, True])
+    def test_k52b_gliner_ignores_onnx_folder(self, tmp_path, onnx):
+        """The adapter skips onnx/ downloads. If this fails, GLiNER reads that folder now: drop the filter."""
+        from gliner import GLiNER
+
+        (tmp_path / "onnx").mkdir()
+        (tmp_path / "onnx" / "model.onnx").write_bytes(b"not a model")
+        (tmp_path / "gliner_config.json").write_text('{"model_name": "unused", "span_mode": "markerV0"}')
+        with pytest.raises(FileNotFoundError, match="No model file found|ONNX model can't be loaded"):
+            GLiNER.from_pretrained(str(tmp_path), load_onnx_model=onnx, load_tokenizer=False)
+
 
 # =========================================================================
 # L. Presidio GLiNER Backend (requires presidio-analyzer)

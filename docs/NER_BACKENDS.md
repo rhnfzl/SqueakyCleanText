@@ -179,13 +179,15 @@ lm_text, stat_text, lang = cleaner.process(
 
 PII mode auto-configures: `ner_backend='gliner'`, uses [`knowledgator/gliner-pii-base-v1.0`](https://huggingface.co/knowledgator/gliner-pii-base-v1.0), uses `gliner_threshold` 0.3 and the same final `ner_confidence_threshold` (recall-focused), and expands positional tags. Both thresholds default to `None` ("not set"); any value you pass, even 0.85 or 0.4, is used as given. `cfg.effective_ner_confidence_threshold` and `cfg.effective_gliner_threshold` give the values that run.
 
-`gliner_onnx=True` loads a GLiNER model from its pre-built ONNX weights on the Hub. It works only with uni-encoder models. PII mode sets it for you when `ner_backend` is left at `'onnx'`.
+`gliner_onnx=True` loads a GLiNER model from `model.onnx` at the root of the model repo. It works only with uni-encoder models. PII mode sets it for you when `ner_backend` is left at `'onnx'`.
+Without that file, SCT logs a warning and loads the PyTorch weights. The default PII model keeps its ONNX files in an `onnx/` folder, which GLiNER does not read, so PII mode runs the PyTorch weights.
+SCT does not download that `onnx/` folder for the `gliner` and ensemble backends. For the default PII model this saves about 1.19 GB of network and disk, not CPU or RAM.
 
 **Alternative PII models** (pass as `gliner_model`):
 
 | Model | Type | Size | Labels | F1 |
 |-------|------|------|--------|-----|
-| [`knowledgator/gliner-pii-base-v1.0`](https://huggingface.co/knowledgator/gliner-pii-base-v1.0) | Uni-encoder | 330MB (ONNX FP16) | 60+ | 80.99% |
+| [`knowledgator/gliner-pii-base-v1.0`](https://huggingface.co/knowledgator/gliner-pii-base-v1.0) | Uni-encoder | 664MB (PyTorch) | 60+ | 80.99% |
 | [`nvidia/gliner-PII`](https://huggingface.co/nvidia/gliner-PII) | Bi-encoder | 570MB | 55+ | — |
 | [`gretelai/gretel-gliner-bi-base-v1.0`](https://huggingface.co/gretelai/gretel-gliner-bi-base-v1.0) | Bi-encoder | ~800MB | 40+ | 95% |
 | [`urchade/gliner_multi_pii-v1`](https://huggingface.co/urchade/gliner_multi_pii-v1) | Multilingual | — | — | — |

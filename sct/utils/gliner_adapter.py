@@ -70,11 +70,16 @@ class GLiNERAdapter:
                 "gliner is required for GLiNER backend. "
                 "Install with: pip install squeakycleantext[gliner]"
             ) from exc
+        source = model_id
+        if not Path(model_id).exists():  # the same check GLiNER uses for a local model
+            from huggingface_hub import snapshot_download
+            # GLiNER reads weights at the repo root only, in torch and in ONNX mode, but downloads every file.
+            source = snapshot_download(model_id, revision=load_kwargs.get('revision'), ignore_patterns=['onnx/*'])
         if not self._onnx:
-            return GLiNER.from_pretrained(model_id, **load_kwargs)
+            return GLiNER.from_pretrained(source, **load_kwargs)
         try:
             model = GLiNER.from_pretrained(
-                model_id, load_onnx_model=True, load_tokenizer=True,
+                source, load_onnx_model=True, load_tokenizer=True,
                 **load_kwargs,
             )
             logger.info("Loaded GLiNER model in ONNX mode: %s", model_id)
@@ -86,7 +91,7 @@ class GLiNERAdapter:
                 model_id,
             )
             self._onnx = False
-            return GLiNER.from_pretrained(model_id, **load_kwargs)
+            return GLiNER.from_pretrained(source, **load_kwargs)
 
     def _load_gliner2(self, model_id: str, load_kwargs: dict[str, str]) -> Any:
         try:
