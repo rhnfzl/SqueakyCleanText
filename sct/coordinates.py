@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from sct.findings import MappingQuality, TextRange, _mapping, _offset
@@ -87,18 +87,34 @@ class SourceMap:
                 and (end == len(self._origins) or self._origins[end].ranges[0].start >= last))
 
     def replace(self, start: int, end: int, replacement: str) -> SourceMap:
-        self._validate(start, end, empty=True)
-        if not isinstance(replacement, str):
-            raise ValueError("Replacement must be a string")
-        if self._text[start:end] == replacement:
+        return self.replace_many(((start, end, replacement),))
+
+    def replace_many(self, edits: Iterable[tuple[int, int, str]]) -> SourceMap:
+        """Apply ordered, disjoint edits, all given in this stage's offsets, in one pass."""
+        text: list[str] = []
+        origins: list[Projection] = []
+        copied = previous_end = 0
+        for start, end, replacement in edits:
+            self._validate(start, end, empty=True)
+            if start < previous_end:
+                raise ValueError("Edits must be ordered and nonoverlapping")
+            if not isinstance(replacement, str):
+                raise ValueError("Replacement must be a string")
+            previous_end = end
+            if self._text[start:end] == replacement:
+                continue
+            projection = self.project(start, end) if start != end else Projection()
+            if projection.mapping_quality != "unavailable":
+                projection = Projection(projection.ranges, "covering")
+            text += (self._text[copied:start], replacement)
+            origins += self._origins[copied:start]
+            origins += (projection,) * len(replacement)
+            copied = end
+        if not text:
             return self
-        projection = self.project(start, end) if start != end else Projection()
-        if projection.mapping_quality != "unavailable":
-            projection = Projection(projection.ranges, "covering")
-        return SourceMap(
-            self._text[:start] + replacement + self._text[end:],
-            self._origins[:start] + (projection,) * len(replacement) + self._origins[end:],
-        )
+        text.append(self._text[copied:])
+        origins += self._origins[copied:]
+        return SourceMap("".join(text), tuple(origins))
 
     def transform(self, callback: Callable[[str], str]) -> SourceMap:
         """An opaque callback cannot prove which source positions survived."""
