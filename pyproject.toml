@@ -134,6 +134,21 @@ ocr = [
     "pytesseract>=0.3.13",
 ]
 
+[dependency-groups]
+# uv applies [tool.uv.sources] only to direct dependencies, and torchvision comes in through docling.
+# Nothing installs this group.
+torch-source = ["torchvision"]
+
+# Linux wheels on PyPI pull about 2.8 GiB of CUDA packages that CI never uses.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+torchvision = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.setuptools.dynamic]
 version = {attr = "sct.__version__"}
 

@@ -429,6 +429,7 @@ def _create_session(
     inter_op_threads: int | None,
     cuda_device_id: int,
     cuda_provider_options: dict[str, Any] | None,
+    allow_spinning: bool,
 ) -> tuple[ort.InferenceSession, bool]:
     """ONNX session on the requested providers, and whether CUDA was requested."""
     providers: list[Any] = []
@@ -445,6 +446,8 @@ def _create_session(
         session_options.intra_op_num_threads = intra_op_threads
     if inter_op_threads is not None:
         session_options.inter_op_num_threads = inter_op_threads
+    if not allow_spinning:
+        session_options.add_session_config_entry('session.intra_op.allow_spinning', '0')
 
     session = ort.InferenceSession(
         model_path,
@@ -464,6 +467,7 @@ def load_onnx_ner_model(
     inter_op_threads: int | None = None,
     cuda_device_id: int = 0,
     cuda_provider_options: dict[str, Any] | None = None,
+    allow_spinning: bool = True,
 ) -> tuple[ONNXNERPipeline, TokenizerWrapper]:
     """Download and load an ONNX NER model from HuggingFace Hub.
 
@@ -484,6 +488,8 @@ def load_onnx_ner_model(
         ONNX Runtime session thread counts. ``None`` keeps the ONNX Runtime default.
     cuda_device_id, cuda_provider_options
         GPU index and extra ``CUDAExecutionProvider`` options (passed to ORT unvalidated).
+    allow_spinning : bool
+        ``False`` lets idle intra-op threads sleep instead of busy-waiting. Default: ``True``.
 
     Returns
     -------
@@ -564,7 +570,8 @@ def load_onnx_ner_model(
         model_path = str(quantized_path)
 
     session, cuda_requested = _create_session(
-        model_path, device, intra_op_threads, inter_op_threads, cuda_device_id, cuda_provider_options)
+        model_path, device, intra_op_threads, inter_op_threads, cuda_device_id, cuda_provider_options,
+        allow_spinning)
 
     # Pad id for batched inference: config, else the tokenizer's pad token, else 0.
     pad_id = model_config.get('pad_token_id')

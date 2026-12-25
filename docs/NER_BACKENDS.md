@@ -13,8 +13,8 @@
   defaults: `ner_models={**DEFAULT_NER_MODELS, "HINDI": "..."}` (`from sct.config import DEFAULT_NER_MODELS`).
 - With legacy processing, the English and multilingual models load when `TextCleaner` is built.
   Other language models load on first use. `warmup()` loads them up front and logs load failures.
-  With unified processing, the built-in NER models load on first use, once per cleaner in each process, and all
-  its threads share them. Other providers initialize per worker on first use. `warmup()` rejects this mode.
+  With unified processing, the built-in NER models load on first use in each process, and all threads of a
+  cleaner share them. Cleaners alive at the same time also share pinned ONNX models (`onnx_share_models`). Other providers initialize per worker on first use. `warmup()` rejects this mode.
 - Languages that point at the same model share one ONNX session (French, Portuguese
   and Italian use the multilingual model, which saves about 600 MB of RAM).
 - Long documents are cut into token-bounded chunks (CJK and Arabic safe);
@@ -81,7 +81,7 @@ cfg = TextCleanerConfig(
     ner_models={**DEFAULT_NER_MODELS, **dict.fromkeys(keys, DEFAULT_NER_MODELS["ENGLISH"])},
     # Same revision as ENGLISH, so all these keys share one loaded model.
     ner_model_revisions=dict.fromkeys(keys, DEFAULT_NER_REVISIONS["ENGLISH"]),
-    # Optional: stops the English model running twice on the same text.
+    # Optional: one key per model. SCT runs a shared model once per text either way.
     ner_ensemble={"ENGLISH": ("ENGLISH",), "DUTCH": ("DUTCH", "ENGLISH"),
                   "GERMAN": ("GERMAN", "ENGLISH"), "SPANISH": ("SPANISH", "ENGLISH")},
     ner_ensemble_default_keys=("ENGLISH",),

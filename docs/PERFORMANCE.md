@@ -33,6 +33,25 @@ onnxruntime 1.30/1.31 (CPU) and onnxruntime-gpu 1.29 (CUDA build not recorded). 
 (24.0 docs/s; 1 gave 17.1, 32 gave 14.9). Large `ner_batch_size` values hurt on CPU. More
 than about 16 workers lowered throughput.
 
+### CPU time
+
+ONNX Runtime threads busy-wait for a short time when they have no work. This keeps cores busy
+between model steps, mostly when you clean one document at a time.
+`TextCleanerConfig(onnx_allow_spinning=False)` makes them sleep instead. The output is the same.
+The default is `True`, so you save CPU time only when you set it.
+
+CPU seconds for 30 short documents (20 English, 10 Dutch) with the default models and
+`language="en"`, two runs each, on a 16-core Mac laptop:
+
+| Workload | `True` (default) | `False` |
+|---|---|---|
+| `process`, one doc at a time | 14.3 to 14.9 | 4.5 |
+| `process_batch` | 3.6 to 3.9 | 2.9 to 3.1 |
+
+This is CPU time, not speed. In a small test on a busy machine, cleaning one document at a time took about
+20% longer with `False`. Try it when other work shares the CPU or when you pay for CPU time, and measure
+latency on your own machine.
+
 ## GPU
 
 Install:
@@ -49,6 +68,16 @@ Upgrading or reinstalling SqueakyCleanText can bring `onnxruntime` back; repeat 
 and install steps if it does. The onnxruntime-gpu build must match your NVIDIA driver: recent PyPI wheels need CUDA 13
 (driver 580 or newer); for CUDA 12 use the onnxruntime CUDA 12 package index. Call
 `onnxruntime.preload_dlls()` before creating the cleaner when CUDA comes from pip packages.
+
+PyPI installs keep the default torch build, which has CUDA on Linux. In a clone of this repository, `uv.lock` and
+`pylock.toml` pin CPU-only torch and torchvision on Linux. Turn that off to get the CUDA builds:
+
+```sh
+export UV_NO_SOURCES=1  # keep it set, or the next uv sync or uv run goes back to CPU torch
+uv sync --extra torch   # also rewrites your local uv.lock
+```
+
+Set it too when `uv pip install` builds SqueakyCleanText from a clone or a git URL. pip is not affected.
 
 If CUDA cannot be loaded, ONNX Runtime runs on CPU. SCT logs a warning
 ("runs on CPU: CUDA was requested") and adds `cuda_fallback` to `metadata['warnings']` of

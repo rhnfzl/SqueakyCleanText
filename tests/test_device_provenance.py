@@ -2,6 +2,7 @@
 
 import pickle
 import re
+import weakref
 
 import onnxruntime as ort
 import pytest
@@ -46,6 +47,8 @@ def spy_sessions(monkeypatch):
 
     monkeypatch.setattr(ort, "get_available_providers", lambda: [CUDA, CPU])
     monkeypatch.setattr(ort, "InferenceSession", Spy)
+    # A model another test still holds would be reused, with no new session to spy on.
+    monkeypatch.setattr(ner_module, "_SHARED_MODELS", weakref.WeakValueDictionary())
     return state
 
 

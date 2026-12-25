@@ -72,9 +72,16 @@ class _LoadedTokenModel:
 _LIVE_NER: "weakref.WeakSet[GeneralNER]" = weakref.WeakSet()
 _FORK_PINNED: list = []
 
+# ONNX models that live cleaners share, one load lock per key. Weak: the last cleaner frees the model.
+_SHARED_MODELS: "weakref.WeakValueDictionary[str, _LoadedTokenModel]" = weakref.WeakValueDictionary()
+_SHARED_LOCKS: dict[str, threading.Lock] = {}
+
 
 def _pin_live_ner_in_child():
+    global _SHARED_MODELS, _SHARED_LOCKS
     _FORK_PINNED.extend(_LIVE_NER)
+    # An inherited session can hang and an inherited lock can be held, so the child loads its own.
+    _SHARED_MODELS, _SHARED_LOCKS = weakref.WeakValueDictionary(), {}
 
 
 if hasattr(os, "register_at_fork"):
@@ -84,6 +91,20 @@ if hasattr(os, "register_at_fork"):
 class ModelLoadError(Exception):
     """Raised when model loading fails"""
     pass
+
+
+def _load_onnx_model(model_name: str, share: bool, **options: Any) -> _LoadedTokenModel:
+    """Load an ONNX model, or reuse the one a live cleaner loaded with the same *options*."""
+    from sct.utils.onnx_pipeline import load_onnx_ner_model
+    # A branch or tag can move, so only a full commit hash names one fixed model.
+    if not (share and re.fullmatch(r'[0-9a-f]{40}', options['revision'] or '')):
+        return _LoadedTokenModel(*load_onnx_ner_model(model_name, **options))
+    key = repr((model_name, options))  # every loader option is part of the key
+    with _SHARED_LOCKS.setdefault(key, threading.Lock()):
+        model = _SHARED_MODELS.get(key)
+        if model is None:
+            model = _SHARED_MODELS[key] = _LoadedTokenModel(*load_onnx_ner_model(model_name, **options))
+        return model
 
 
 def _presidio_type_map(legacy_type_names: bool, label_map: Mapping[str, str] | None) -> dict[str, str]:
@@ -377,26 +398,26 @@ class GeneralNER:
                 self._loaded_models[lang_key] = shared
                 return
             try:
-                pipeline_obj: Callable[..., list]
                 if self.cfg.ner_backend in TORCH_BACKENDS:
                     from sct.utils.torch_pipeline import load_torch_ner_model
-                    pipeline_obj, tok = load_torch_ner_model(
+                    loaded = _LoadedTokenModel(*load_torch_ner_model(
                         model_name, device=self._torch_device,
                         revision=(self.cfg.torch_ner_model_revisions or {}).get(lang_key),
-                    )
+                    ))
                 else:
-                    from sct.utils.onnx_pipeline import load_onnx_ner_model
-                    pipeline_obj, tok = load_onnx_ner_model(
+                    loaded = _load_onnx_model(
                         model_name,
+                        self.cfg.onnx_share_models,
                         device=self.device,
                         revision=(self.cfg.ner_model_revisions or {}).get(lang_key),
                         intra_op_threads=self.cfg.onnx_intra_op_threads,
                         inter_op_threads=self.cfg.onnx_inter_op_threads,
                         cuda_device_id=self.cfg.cuda_device_id,
                         cuda_provider_options=dict(self.cfg.onnx_cuda_provider_options or {}),
+                        allow_spinning=self.cfg.onnx_allow_spinning,
                     )
-                self._record_provenance(lang_key, pipeline_obj)
-                self._loaded_models[lang_key] = _LoadedTokenModel(pipeline_obj, tok)
+                self._record_provenance(lang_key, loaded.pipeline)
+                self._loaded_models[lang_key] = loaded
             except Exception as e:  # a missing extra too: docs/API.md promises this type, the message names the install
                 raise ModelLoadError(
                     f"Model loading failed for {lang_key} ({model_name}): {e}"
@@ -778,7 +799,8 @@ class GeneralNER:
 
         The only place that calls model pipelines. Each model gets one call over
         all chunks it applies to, run ``ner_batch_size`` chunks per forward pass
-        (ONNX: up to *max_workers* forward passes at once).
+        (ONNX: up to *max_workers* forward passes at once). Keys that share a loaded
+        model and the same chunks share that call.
         Per chunk, results keep the order of that language's ensemble keys,
         then GLiNER, as in the one-chunk-at-a-time loop.
         """
@@ -790,11 +812,16 @@ class GeneralNER:
             chunk_keys = [
                 self._get_ensemble_keys(language or 'MULTILINGUAL') for language in languages
             ]
+            shared: dict[tuple, list] = {}
             for key in dict.fromkeys(k for keys in chunk_keys for k in keys):
                 indices = [i for i, keys in enumerate(chunk_keys) if key in keys]
                 self._ensure_loaded(key)
                 key_chunks = [chunks[i] for i in indices]
-                if self.cfg.ner_backend in ONNX_BACKENDS:
+                # The indices too: other windows would pad the batch differently and shift its scores.
+                run = (id(self._loaded_models[key].pipeline), *indices)
+                if run in shared:
+                    batch = shared[run]
+                elif self.cfg.ner_backend in ONNX_BACKENDS:
                     batch = self._loaded_models[key].pipeline(
                         key_chunks, batch_size=self.cfg.ner_batch_size, max_workers=max_workers,
                         subword_widen=self.cfg.ner_subword_widen,
@@ -803,6 +830,7 @@ class GeneralNER:
                 else:
                     with self._get_lock(self._model_key(key)):
                         batch = self._loaded_models[key].pipeline(key_chunks, batch_size=self.cfg.ner_batch_size)
+                shared[run] = batch
                 for i, data in zip(indices, batch):
                     per_key[i][key] = [
                         {**item, 'model': key} for item in self.entities_with_position_key(data, positional_tags)
@@ -928,7 +956,5 @@ class GeneralNER:
             for model in self._loaded_models.values():
                 pipe = model.pipeline
                 if hasattr(pipe, 'cleanup'):
-                    pipe.cleanup()  # torch
-                elif hasattr(pipe, '_session'):
-                    del pipe._session  # ONNX
+                    pipe.cleanup()  # torch; ONNX sessions may still serve another cleaner
         gc.collect()
