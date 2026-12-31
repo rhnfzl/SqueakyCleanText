@@ -159,54 +159,10 @@ With the default `detect_all_languages=True`, every Lingua language is detected,
 
 To permanently add a new language (e.g. French) to the package defaults, follow these steps in dependency order.
 
-### Step 1: `sct/utils/constants.py` — Add month names
+### Step 1: Month names stay in the user's config
 
-Add the language's month names to `MONTH_NAMES_MULTILINGUAL`:
-
-```python
-MONTH_NAMES_MULTILINGUAL = {
-    # ... existing entries ...
-    # French (accented characters are supported — keys are lowercase canonical forms)
-    "janvier": frozenset({"fr"}), "février": frozenset({"fr"}),
-    "mars": frozenset({"fr"}),  # French March — NOT shared with English "march"
-    "avril": frozenset({"fr"}), "juin": frozenset({"fr"}),
-    "juillet": frozenset({"fr"}), "août": frozenset({"fr"}),
-    "septembre": frozenset({"fr"}), "octobre": frozenset({"fr"}),
-    "novembre": frozenset({"fr", "it"}),  # shared: FR novembre = IT novembre
-    "décembre": frozenset({"fr"}),
-    # Update existing entries when month names are shared:
-    "mai": frozenset({"de", "fr"}),    # German Mai = French mai (both = May)
-}
-```
-
-**Shared month names** — check these before adding new entries:
-- `"agosto"` (ES/PT/IT August): add new ISO codes to the existing frozenset
-- `"marzo"` (ES/IT March): already tagged `{"es", "it"}`
-- `"abril"` (ES/PT April): already tagged `{"es", "pt"}`
-- `"mai"` (DE/FR May): already tagged `{"de", "fr"}`
-- `"novembre"` (FR/IT November): already tagged `{"fr", "it"}`
-
-**Rules**:
-- Keys must be lowercase (include accented characters as they appear in text)
-- Values are frozensets of ISO 639-1 codes
-- If a month name string is identical across languages, add all ISO codes to one entry
-- Abbreviations (≤ 4 chars) are caught by exact DATE_REGEX; include unambiguous ones only
-- Full names (> 4 chars) are used by fuzzy matching via `FUZZY_MONTH_VOCABULARY_BY_LANG`
-
-Update `_LANG_TO_VOCAB`:
-```python
-_LANG_TO_VOCAB = {
-    "ENGLISH": "en",
-    "DUTCH": "nl",
-    "GERMAN": "de",
-    "SPANISH": "es",
-    "FRENCH": "fr",     # ADD
-    "PORTUGUESE": "pt", # ADD
-    "ITALIAN": "it",    # ADD
-}
-```
-
-The module-level `DATE_REGEX`, `FUZZY_MONTH_VOCABULARY`, and `FUZZY_MONTH_VOCABULARY_BY_LANG` are automatically recomputed from `MONTH_NAMES_MULTILINGUAL` at import time. No further changes to `datetime.py` needed.
+The built-in month names cover seven languages, and that list is closed: SCT does not add word lists. For another
+language, document a `custom_month_names` example, as in Option A. Do not edit `MONTH_NAMES_MULTILINGUAL`.
 
 ### Step 2: `sct/utils/resources.py` — Update default languages (full-default tier only)
 
@@ -449,7 +405,7 @@ Arabic, Bulgarian, Catalan, Chinese, Czech, Danish, Dutch, English, Finnish, Fre
 ## Checklist for Adding a New Built-In Language
 
 ### Opt-in tier (auto-detected by default; `extra_languages` only for `detect_all_languages=False`)
-- [ ] Add month names to `MONTH_NAMES_MULTILINGUAL` in `constants.py` (check for shared names!)
+- [ ] Document a `custom_month_names` example (the built-in month names are closed)
 - [ ] Add ISO code to `_LANG_TO_VOCAB` in `constants.py`
 - [ ] Add a language key to `_ONNX_CHECKPOINTS` (dedicated model or multilingual fallback) in `config.py`
 - [ ] Add a language key to `_TORCH_CHECKPOINTS` (dedicated model or multilingual fallback) in `config.py`
