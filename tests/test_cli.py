@@ -40,6 +40,18 @@ def test_cli_reversible_mode_requires_token_map():
         )
 
 
+def test_cli_rejects_reversible_json_input(tmp_path):
+    with pytest.raises(SystemExit):
+        main([
+            "--no-ner",
+            "--json-input",
+            "--replacement-mode",
+            "reversible",
+            "--token-map",
+            str(tmp_path / "tokens.json"),
+        ])
+
+
 def test_cli_preset_training_keeps_non_latin_text_and_short_keys():
     output = StringIO()
 

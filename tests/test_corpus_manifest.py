@@ -42,6 +42,18 @@ def test_report_retains_all(tmp_path):
     assert result.counts['kept'] == 2
 
 
+def test_identity_is_private_and_sensitive_config_affects_digest():
+    from sct.corpus.manifest import config_digest, RunIdentity
+    sensitive_literal = 'private-sensitive-literal'
+    assert config_digest({'terms': [sensitive_literal]}) != config_digest({'terms': []})
+    identity = RunIdentity('run', 'base', 'package', (('partition', 'a' * 64, ('id',)),),
+                           config_digest({'terms': [sensitive_literal]}), (), 1)
+    assert sensitive_literal not in repr(identity)
+    assert sensitive_literal not in json.dumps(identity.to_dict())
+    with pytest.raises(ValueError):
+        RunIdentity('../bad', 'base', 'package', (), 'bad', (), 1)
+
+
 @pytest.mark.parametrize('name', ['input.jsonl', 'earlier-run'])
 @requires_native
 def test_existing_output_is_never_overwritten(tmp_path, name):
