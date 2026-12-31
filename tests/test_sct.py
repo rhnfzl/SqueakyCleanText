@@ -311,6 +311,7 @@ class TextCleanerTest(unittest.TestCase):
         cfg = TextCleanerConfig(
             check_ner_process=True,
             ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+            onnx_intra_op_threads=1,
             ner_ensemble_default_keys=('MULTILINGUAL',),
         )
         sx = TextCleaner(cfg=cfg)
@@ -325,6 +326,7 @@ class TextCleanerTest(unittest.TestCase):
         cfg = TextCleanerConfig(
             check_ner_process=True,
             ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+            onnx_intra_op_threads=1,
         )
         sx = TextCleaner(cfg=cfg)
         lm_text, stat_text, lang = sx.process(TEST_TEXT)
