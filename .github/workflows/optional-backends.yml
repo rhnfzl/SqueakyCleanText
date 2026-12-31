@@ -24,17 +24,16 @@ jobs:
     outputs:
       docs-only: ${{ steps.diff.outputs.docs-only }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-          persist-credentials: false
       - name: Check changed paths
         id: diff
         shell: bash
         run: |
+          # Every optional job waits for this one, so fetch the file names only, not the file contents.
+          git init --quiet .
+          git fetch --quiet --depth=2 --filter=blob:none "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
           # Compare the tested PR merge commit with its base parent.
           paths="$RUNNER_TEMP/optional-backend-paths"
-          git diff --no-renames --name-only -z HEAD^1 HEAD > "$paths"
+          git diff --no-renames --name-only -z FETCH_HEAD^1 FETCH_HEAD > "$paths"
           # List only paths that no optional job installs, imports, reads or runs. In case patterns * also matches /.
           docs_only=true
           while IFS= read -r -d '' path; do
@@ -62,18 +61,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: torch
-            extras: torch
-            filter: TestTorchBackend
+          # Each suite line is one extra and its test filter. Free runners are limited, so two light suites share a job.
+          - name: torch-classify
+            suites: |-
+              torch TestTorchBackend
+              classify TestDocumentClassification
           - name: gliner
-            extras: gliner
-            filter: TestGLiNERBackend or TestPIIMode or TestEnsembleBackends
-          - name: classify
-            extras: classify
-            filter: TestDocumentClassification
+            suites: gliner TestGLiNERBackend or TestPIIMode or TestEnsembleBackends
+            # One worker per test class; a class keeps its models on one worker.
+            pytest-args: -n 3 --dist loadscope
           - name: presidio-gliner
-            extras: presidio
-            filter: TestPresidioGLiNER
+            suites: presidio TestPresidioGLiNER
 
     name: ${{ matrix.name }}
     steps:
@@ -88,41 +86,38 @@ jobs:
           # Linux Torch wheels make the shared pip cache larger than 3 GB.
           enable-cache: false
 
-      - name: Install locked backend
+      - name: Install locked backends
         env:
-          EXTRAS: ${{ matrix.extras }}
-        run: uv sync --locked --extra dev --extra test --extra "$EXTRAS"
+          SUITES: ${{ matrix.suites }}
+        run: |
+          while read -r extra _; do
+            UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/$extra" uv sync --locked --extra dev --extra test --extra "$extra"
+          done <<< "$SUITES"
 
       - name: Install Presidio English model
         if: matrix.name == 'presidio-gliner'
         env:
-          VIRTUAL_ENV: ${{ github.workspace }}/.venv
+          VIRTUAL_ENV: ${{ runner.temp }}/presidio
         run: |
-          .venv/bin/python -m spacy download en_core_web_lg
-          .venv/bin/python -c 'import en_core_web_lg'
+          "$VIRTUAL_ENV/bin/python" -m spacy download en_core_web_lg
+          "$VIRTUAL_ENV/bin/python" -c 'import en_core_web_lg'
 
       - name: Run backend tests
+        shell: bash
         env:
-          TEST_FILTER: ${{ matrix.filter }}
-        run: .venv/bin/pytest tests/test_functional.py -v -rs -k "$TEST_FILTER"
-
-  chunking-providers:
-    needs: changes
-    if: |
-      !cancelled() && (github.event_name != 'pull_request' ||
-        (needs.changes.result == 'success' && needs.changes.outputs.docs-only == 'false'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.10.9"
-      - run: uv sync --locked --extra dev --extra test --extra chunking
-      - run: .venv/bin/pytest tests/test_chunking_router.py -v -rs
+          SUITES: ${{ matrix.suites }}
+          PYTEST_ARGS: ${{ matrix.pytest-args }}
+        run: |
+          pids=()
+          while read -r extra filter; do
+            # shellcheck disable=SC2086 # PYTEST_ARGS holds several words
+            { "$RUNNER_TEMP/$extra/bin/pytest" tests/test_functional.py -v -rs -k "$filter" $PYTEST_ARGS 2>&1 |
+              sed -u "s/^/[$extra] /"; } &
+            pids+=("$!")
+          done <<< "$SUITES"
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          exit "$failed"
 
   provider-profile:
     needs: changes
@@ -148,84 +143,50 @@ jobs:
         env:
           PROFILE: ${{ matrix.profile }}
         run: uv sync --locked --extra dev --extra test --extra "$PROFILE"
-      - name: Exercise installed provider
-        env:
-          SCT_OPTIONAL_PROFILE: ${{ matrix.profile }}
-          HF_HUB_OFFLINE: "1"
-        run: .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py -v -s
-
+      - name: Identify the pinned PDF artifacts
+        id: pdf-artifacts
+        # Everything that decides which files are downloaded and how: a change must download again.
+        run: |
+          key=$({ cat sct/integrations/docling.py
+                  grep -A 1 -E '^name = "(docling.*|rapidocr|huggingface-hub|hf-xet)"' uv.lock; } | sha256sum | cut -d ' ' -f 1)
+          echo "key=docling-artifacts-v1-$RUNNER_OS-$key" >> "$GITHUB_OUTPUT"
+      - name: Restore the pinned PDF artifacts
+        id: pdf-cache
+        # Only pull requests: the weekly run keeps testing the real download.
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: .docling-artifacts
+          key: ${{ steps.pdf-artifacts.outputs.key }}
       - name: Prepare explicit pinned PDF artifacts
+        if: steps.pdf-cache.outputs.cache-hit != 'true'
         run: |
           .venv/bin/python -c 'from pathlib import Path; from sct.integrations.docling import prepare_docling_artifacts; prepare_docling_artifacts(Path(".docling-artifacts"), allow_download=True)'
+      - name: Save the pinned PDF artifacts
+        # About 400 MB, so keep one copy: pull requests can read the entry saved on main.
+        if: matrix.python == '3.12' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: .docling-artifacts
+          key: ${{ steps.pdf-artifacts.outputs.key }}
 
-      - name: Exercise native offline PDF layout, OCR and tables
+      - name: Exercise installed provider and native offline PDF layout, OCR and tables
         env:
-          SCT_OPTIONAL_PROFILE: documents
+          SCT_OPTIONAL_PROFILE: ${{ matrix.profile }}
           SCT_DOCLING_ARTIFACTS: .docling-artifacts
           HF_HUB_OFFLINE: "1"
           ORT_DISABLE_TELEMETRY: "1"
           OMP_NUM_THREADS: "2"
+          # Python 3.14 already defaults to this line coverage engine.
+          COVERAGE_CORE: sysmon
+        # worksteal splits the slow PDF tests, which sit next to each other. -rP prints what the tests report.
         run: >-
-          .venv/bin/python -m pytest tests/test_docling_integration.py -v -s
+          .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py
+          tests/test_baseline_measurement.py tests/test_docling_integration.py -v -rP --durations=10
+          -n 3 --dist worksteal --max-worker-restart=0
           --cov=sct/integrations --cov-config=.coveragerc-documents --cov-fail-under=85
 
   combined-acceptance:
-    needs: changes
-    if: |
-      !cancelled() && (github.event_name != 'pull_request' ||
-        (needs.changes.result == 'success' && needs.changes.outputs.docs-only == 'false'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.12", "3.13", "3.14"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.10.9"
-      - run: uv sync --locked --extra dev --extra test --extra corpus --extra token-store
-      - name: Exercise combined privacy and replay contracts
-        env:
-          HF_HUB_OFFLINE: "1"
-          OMP_NUM_THREADS: "2"
-        run: .venv/bin/python -m pytest tests/test_improvements_end_to_end.py -v
-
-      # Each step installs its own profile, so a failed sync cannot run tests on the previous one.
-      - name: Exercise secrets profile
-        if: ${{ !cancelled() }}
-        env:
-          SCT_OPTIONAL_PROFILE: secrets
-          HF_HUB_OFFLINE: "1"
-        run: |
-          uv sync --locked --extra dev --extra test --extra secrets
-          .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py -v -s
-          .venv/bin/python -m pytest tests/test_secret_detector.py -v
-
-      - name: Exercise token-store profile
-        if: ${{ !cancelled() }}
-        env:
-          SCT_OPTIONAL_PROFILE: token-store
-          HF_HUB_OFFLINE: "1"
-        run: |
-          uv sync --locked --extra dev --extra test --extra token-store
-          .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py -v -s
-          .venv/bin/python -m pytest tests/test_sqlite_token_store.py tests/test_token_store_operations.py -v
-
-      - name: Exercise corpus profile
-        if: ${{ !cancelled() }}
-        env:
-          HF_HUB_OFFLINE: "1"
-        run: |
-          uv sync --locked --extra dev --extra test --extra corpus
-          SCT_OPTIONAL_PROFILE=corpus .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py -v -s
-          .venv/bin/python -m pytest tests/test_corpus_*.py -v
-
-  quality-export:
     needs: changes
     if: |
       !cancelled() && (github.event_name != 'pull_request' ||
@@ -244,7 +205,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.10.9"
-      - run: uv sync --locked --extra dev --extra test --extra torch --extra quantize
+      - run: uv sync --locked --extra dev --extra test --extra corpus --extra token-store
       - name: Restore the pinned quality models
         id: quality-models
         uses: actions/cache/restore@v4
@@ -290,14 +251,56 @@ jobs:
             ~/.cache/huggingface/hub/models--epfml--FineWeb2-HQ-Plus-Classifier
             ~/.cache/huggingface/hub/models--FacebookAI--xlm-roberta-base
           key: ${{ steps.quality-models.outputs.cache-primary-key }}
-      - name: Exercise trained offline export and Torch ONNX parity
+      # The sync above fills the uv cache, so the light installs below take about a second each.
+      - name: Exercise the profiles side by side
+        if: ${{ !cancelled() }}
+        shell: bash
         env:
-          SCT_QUALITY_EXPORT_ARTIFACTS: quality-artifacts.json
+          PYTHON: ${{ matrix.python }}
           HF_HUB_OFFLINE: "1"
-          TRANSFORMERS_OFFLINE: "1"
-          OMP_NUM_THREADS: "2"
-          MKL_NUM_THREADS: "2"
-        run: .venv/bin/python -m pytest tests/test_quality_export.py -v -s
+        run: |
+          shared=(tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py)
+          exercise() {
+            if [ "$1" = combined ]; then
+              OMP_NUM_THREADS=2 .venv/bin/python -m pytest tests/test_improvements_end_to_end.py -v
+              return
+            fi
+            # Each profile has its own environment, so a failed sync cannot run tests on another profile.
+            export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/$1"
+            extras=(--extra "$1")
+            if [ "$1" = quality-export ]; then extras=(--extra torch --extra quantize); fi
+            uv sync --locked --extra dev --extra test "${extras[@]}"
+            bin="$UV_PROJECT_ENVIRONMENT/bin"
+            case "$1" in
+              chunking)
+                env -u HF_HUB_OFFLINE "$bin/pytest" tests/test_chunking_router.py -v -rs ;;
+              corpus)
+                SCT_OPTIONAL_PROFILE=corpus "$bin/python" -m pytest "${shared[@]}" -v -s
+                "$bin/python" -m pytest tests/test_corpus_*.py -v ;;
+              quality-export)
+                SCT_QUALITY_EXPORT_ARTIFACTS=quality-artifacts.json TRANSFORMERS_OFFLINE=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+                  "$bin/python" -m pytest tests/test_quality_export.py -v -s ;;
+              secrets)
+                export SCT_OPTIONAL_PROFILE=secrets
+                "$bin/python" -m pytest "${shared[@]}" -v -s
+                "$bin/python" -m pytest tests/test_secret_detector.py -v ;;
+              token-store)
+                export SCT_OPTIONAL_PROFILE=token-store
+                "$bin/python" -m pytest "${shared[@]}" -v -s
+                "$bin/python" -m pytest tests/test_sqlite_token_store.py tests/test_token_store_operations.py -v ;;
+            esac
+          }
+
+          profiles=(combined secrets token-store corpus quality-export)
+          if [ "$PYTHON" = 3.13 ]; then profiles+=(chunking); fi
+          pids=()
+          for profile in "${profiles[@]}"; do
+            { exercise "$profile" 2>&1 | sed -u "s/^/[$profile] /"; } &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          exit "$failed"
 
   pinned-model-baseline:
     if: github.event_name == 'workflow_dispatch' && inputs.pinned_model_baseline
@@ -324,7 +327,7 @@ jobs:
     if: always() && github.event_name == 'pull_request'
     permissions:
       actions: read
-    needs: [changes, backend, chunking-providers, provider-profile, combined-acceptance, quality-export]
+    needs: [changes, backend, provider-profile, combined-acceptance]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required optional jobs
@@ -333,10 +336,8 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs-only }}
           BACKEND: ${{ needs.backend.result }}
-          CHUNKING: ${{ needs.chunking-providers.result }}
           PROFILES: ${{ needs.provider-profile.result }}
           ACCEPTANCE: ${{ needs.combined-acceptance.result }}
-          EXPORT: ${{ needs.quality-export.result }}
         run: |
           test "$CHANGES" = success
           case "$DOCS_ONLY" in
@@ -344,7 +345,7 @@ jobs:
             false) expected=success ;;
             *) exit 1 ;;
           esac
-          for result in "$BACKEND" "$CHUNKING" "$PROFILES" "$ACCEPTANCE" "$EXPORT"; do
+          for result in "$BACKEND" "$PROFILES" "$ACCEPTANCE"; do
             test "$result" = "$expected"
           done
 
