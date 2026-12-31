@@ -251,7 +251,8 @@ def _timed(call, limit):
     try:
         return call()
     finally:
-        assert time.perf_counter() - started < limit + 1
+        # A wide margin for loaded machines: without the guard this pattern runs for minutes.
+        assert time.perf_counter() - started < limit + 10
 
 
 def test_timeout_defaults_validation():

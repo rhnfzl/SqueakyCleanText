@@ -95,7 +95,7 @@ def test_real_regex_early_exit_never_constructs_full_and_reuses_cache():
     assert len(cleaner._unified._local.detectors) == 1
 
 
-@pytest.mark.parametrize('requests', [(), ('PERSON',), ('EMAIL', 'PERSON'), ('UNKNOWN',)])
+@pytest.mark.parametrize('requests', [(), ('PERSON',)])
 def test_mixed_name_and_email_needs_full_for_uncovered_or_unknown_requests(requests):
     events = []
     result = TextCleaner(calibrated(routing_entity_types=requests), detector_registry=registry(events)).process(

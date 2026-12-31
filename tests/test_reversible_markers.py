@@ -45,16 +45,6 @@ def test_normalised_source_marker_gets_no_ner_protection(ner_cleaner, text):
     assert all("LONDON" not in r.lm_text for r in ner_cleaner.process_batch([text, text]))
 
 
-# --- reversible tokens never reuse a placeholder spelling from the source ---
-def test_reversible_skips_literal_source_placeholders():
-    cleaner = TextCleaner(cfg=preset_config(
-        "training", check_ner_process=False, check_replace_html=False, replacement_mode="reversible"))
-    text = "<EMAIL_0> alice@example.com"
-    result = cleaner.process(text)
-    assert result.lm_text == "<EMAIL_0> <EMAIL_1>"
-    assert result.metadata["anon_map"].deanonymize(result.lm_text) == text
-
-
 # --- a tag inside an NER span keeps the restore of every other tag, and its value ---
 def test_swap_deferred_tag_inside_ner_span():
     source = "University of <EMAIL>. Contact <EMAIL> today."

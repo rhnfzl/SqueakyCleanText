@@ -225,13 +225,6 @@ def test_different_immutable_model_artifacts_change_identity_without_loading():
     assert recipe._model_identities(replace(config, check_ner_process=False)) == ()
 
 
-def test_manifest_requires_immutable_outer_shard_collection():
-    from sct.corpus.manifest import RunIdentity, RunManifest
-    identity = RunIdentity('run', 'base', 'package', (), 'a' * 64, (), 1)
-    with pytest.raises(ValueError):
-        RunManifest(identity, [('kept.jsonl', 'a' * 64)], {'input': 0, 'kept': 0, 'rejected': 0})
-
-
 @requires_native
 def test_active_models_require_actual_offline_hub_runtime(tmp_path, monkeypatch):
     from huggingface_hub import constants

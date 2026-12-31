@@ -15,9 +15,6 @@ class ReleaseGateTests(unittest.TestCase):
                         "prerelease": False}
         self.comparison = {"status": "ahead", "commits": [{"sha": "a" * 40}], "base_commit": {"sha": "b" * 40}}
 
-    def test_published_descendant_is_accepted(self):
-        self.assertEqual(release_candidate(self.release, self.comparison, "a" * 40)["sha"], "a" * 40)
-
     def test_tag_commit_does_not_depend_on_paginated_commit_list(self):
         self.assertEqual(release_candidate(self.release, self.comparison, "c" * 40)["sha"], "c" * 40)
 

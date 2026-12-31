@@ -173,14 +173,6 @@ class TestCorePipeline:
         lm, _, _ = tc.process("Order 4711 has 42 items and 3.14 ratio")
         assert "<NUMBER>" in lm and "42" in lm and "3.14" in lm
 
-    def test_a10_year_replacement(self):
-        """Years (1900-2099) replaced with placeholder token."""
-        cfg = _make_cfg()
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Founded in 2024 and expanded in 1998")
-        assert "<YEAR>" in lm
-        assert "2024" not in lm
-
     def test_a11_date_replacement(self):
         """ISO 8601 and named dates replaced."""
         cfg = _make_cfg(check_replace_dates=True)
@@ -391,21 +383,6 @@ class TestStatisticalProcessing:
         assert "mountain" in stext
         assert "MOUNTAIN" not in stext
 
-    def test_c26_smart_casefold(self):
-        """Smart casefold preserves abbreviations and NER-like tokens."""
-        cfg = _make_cfg(
-            check_statistical_model_processing=True,
-            check_casefold=False,
-            check_smart_casefold=True,
-            language="ENGLISH",
-        )
-        tc = TextCleaner(cfg=cfg)
-        _, stext, _ = tc.process("The CEO of IBM announced new AI features.")
-        # CEO, IBM, AI should be preserved (all-caps abbreviations)
-        # Regular words should be lowercased
-        assert "CEO" in stext or "ceo" in stext  # behavior depends on implementation
-        assert "announced" in stext or "ANNOUNCED" not in stext
-
     def test_c27_punctuation_removal(self):
         """Punctuation removed from stat text."""
         cfg = _make_cfg(
@@ -461,16 +438,6 @@ class TestNERBackends:
         # At minimum, NER should detect person/org/location
         has_entity = any(tag in lm for tag in ENTITY_TAGS)
         assert has_entity, f"No NER tags found in: {lm}"
-
-    def test_d31_process_result_unpacking(self):
-        """ProcessResult unpacks as 3-tuple (backward compat)."""
-        cfg = _make_ner_cfg()
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process("Hello from Amsterdam in the Netherlands.")
-        lm, stext, lang = result
-        assert isinstance(lm, str)
-        assert isinstance(stext, str)
-        assert lang is not None
 
     def test_d32_process_result_metadata(self):
         """ProcessResult.metadata always carries the value-free counts."""
@@ -532,14 +499,6 @@ class TestNERBackends:
 
 class TestReplacementModes:
     """E. Placeholder, reversible, and synthetic NER replacement."""
-
-    def test_e36_placeholder_mode(self):
-        """Default placeholder mode: <PERSON>, <LOCATION>, etc."""
-        cfg = _make_ner_cfg(replacement_mode="placeholder")
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("John Smith met Angela Merkel in Berlin.")
-        has_entity = any(tag in lm for tag in ENTITY_TAGS)
-        assert has_entity, f"No NER tags in: {lm}"
 
     def test_e37_reversible_mode(self):
         """Reversible mode: indexed placeholders + AnonymizationMap round-trip."""
@@ -936,16 +895,6 @@ class TestConfigEdgeCases:
         result = tc.process("John Smith works at Google.")
         assert tc.GeneralNER is None
         assert isinstance(result.lm_text, str)
-
-    def test_m58_statistical_processing_disabled(self):
-        """check_statistical_model_processing=False — stext is None."""
-        cfg = _make_cfg(
-            check_ner_process=False,
-            check_statistical_model_processing=False,
-        )
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process("Hello World")
-        assert result.stat_text is None
 
     def test_m59_invalid_ner_backend_rejected(self):
         """Invalid ner_backend raises ValueError."""

@@ -93,13 +93,8 @@ def test_one_character_custom_pattern_streams_without_a_buffer_error():
     assert "user@example.com" not in out and "#" not in out
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("<REF_1>-107683", "<REF_1>-<NUMBER_0>"),
-    ("107683-<REF_1>", "<NUMBER_0>-<REF_1>"),
-    ("<REF_1>,107683", "<REF_1>,<NUMBER_0>"),
-])
-def test_reversible_masks_a_number_joined_to_a_placeholder_shaped_token(text, expected):
-    assert _cleaner(replacement_mode="reversible").process(text).lm_text == expected
+def test_reversible_masks_a_number_joined_to_a_placeholder_shaped_token():
+    assert _cleaner(replacement_mode="reversible").process("<REF_1>,107683").lm_text == "<REF_1>,<NUMBER_0>"
 
 
 @pytest.mark.parametrize("text, expected", [

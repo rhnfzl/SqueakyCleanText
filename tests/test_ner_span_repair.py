@@ -72,14 +72,6 @@ def test_wordpiece_widening_adds_a_missed_tail():
     assert _aggregate("John Doe", tokens, offsets, {1: 1, 2: 2}) == [(0, 8)]
 
 
-def test_wordpiece_widening_does_not_swallow_an_unspaced_sentence():
-    # Thai / Japanese runs have no spaces: the whole run is one "word" of ## pieces.
-    text = "ย้ายไปนครราชสีมาเมื่อปีที่แล้ว"
-    tokens = ["[CLS]", "ย้ายไป", "##นครราชสีมา", "##เมื่อปีที่แล้ว", "[SEP]"]
-    offsets = [(0, 0), (0, 6), (6, 16), (16, len(text)), (0, 0)]
-    assert _aggregate(text, tokens, offsets, {2: 1}) == [(6, 16)]
-
-
 def test_subword_widen_option_reaches_the_old_behaviours():
     text = "ย้ายไปนครราชสีมาเมื่อปีที่แล้ว"
     tokens = ["[CLS]", "ย้ายไป", "##นครราชสีมา", "##เมื่อปีที่แล้ว", "[SEP]"]

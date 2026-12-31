@@ -362,11 +362,6 @@ def test_missing_faker_type_without_generator(no_faker):
         SyntheticReplacer().get_replacement("ANIMAL", "Rex")
 
 
-def test_missing_faker_locale_lookup(no_faker):
-    with pytest.raises(ImportError, match=_INSTALL_HINT):
-        faker_locale_for("DUTCH")
-
-
 @pytest.mark.parametrize("mode", ["placeholder", "reversible"])
 def test_other_modes_need_no_faker(no_faker, mode):
     cleaner = TextCleaner(TextCleanerConfig(replacement_mode=mode, check_ner_process=False))

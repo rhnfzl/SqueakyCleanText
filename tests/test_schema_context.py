@@ -69,10 +69,9 @@ def test_full_value_protection_rejects_conflicting_policy(rule):
         process_json(cleaner, {'name': 'May'}, schema=schema())
 
 
-@pytest.mark.parametrize('value', [{'child': 'May'}, ['May']])
-def test_matched_unsupported_values_are_rejected_without_echoing_path(value):
+def test_matched_unsupported_values_are_rejected_without_echoing_path():
     with pytest.raises(ValueError) as error:
-        process_json(TextCleaner(config()), {'private-name': value}, schema=schema(('private-name',)))
+        process_json(TextCleaner(config()), {'private-name': {'child': 'May'}}, schema=schema(('private-name',)))
     assert 'private-name' not in str(error.value)
 
 

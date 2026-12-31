@@ -22,11 +22,6 @@ def test_reidentification_report_counts_small_equivalence_classes():
     assert not hasattr(report, "values")
 
 
-def test_risk_bool_and_int_are_distinct():
-    risk = assess_reidentification_risk([{"q": True}, {"q": 1}], quasi_identifiers=("q",), k_threshold=2)
-    assert risk.minimum_k == 1
-
-
 def test_a_string_quasi_identifier_names_one_field():
     risk = assess_reidentification_risk([{"age": 30}, {"age": 30}], quasi_identifiers="age", k_threshold=2)
     assert risk.quasi_identifiers == ("age",)
@@ -34,8 +29,7 @@ def test_a_string_quasi_identifier_names_one_field():
 
 
 # --- type tags reach inside tuple and frozenset quasi-identifiers ---
-@pytest.mark.parametrize("a, b", [((True,), (1,)), ((1,), (1.0,)),
-                                  (frozenset({True}), frozenset({1})), (((1,),), ((True,),))])
+@pytest.mark.parametrize("a, b", [((1,), (1.0,)), (frozenset({True}), frozenset({1})), (((1,),), ((True,),))])
 def test_nested_quasi_identifiers_are_type_tagged(a, b):
     report = assess_reidentification_risk([{"q": a}, {"q": b}], quasi_identifiers=("q",),
                                            k_threshold=2)

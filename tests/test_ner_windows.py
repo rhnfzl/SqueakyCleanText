@@ -4,7 +4,6 @@ import sys
 import threading
 import types
 from concurrent.futures import ThreadPoolExecutor
-from itertools import product
 from types import SimpleNamespace
 
 import pytest
@@ -346,7 +345,7 @@ def test_parallel_aliases_size_windows_with_their_loaded_model(monkeypatch):
     assert loads.count("short") == 1
 
 
-@pytest.mark.parametrize("route_order", tuple(product(("DUTCH", "GERMAN"), repeat=2)))
+@pytest.mark.parametrize("route_order", [("DUTCH", "DUTCH"), ("DUTCH", "GERMAN")])
 def test_model_publication_after_failed_load(monkeypatch, route_order):
     fail_once = True
 

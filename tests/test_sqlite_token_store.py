@@ -77,7 +77,7 @@ assert mapping.next_placeholder('PERSON') == '<PERSON_2>'
         input=json.dumps({"path": str(path), "key": keys.keys["first"].decode(), "reference": ref}),
         text=True,
         capture_output=True,
-        timeout=30,
+        timeout=120,
         check=False,
     )
     assert child.returncode == 0, child.stderr

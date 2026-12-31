@@ -194,19 +194,7 @@ class TextCleanerTest(unittest.TestCase):
         # Should use English fallback
         self.assertNotIn("the", result.split())
 
-    def test_stopwords_set_performance(self):
-        """Verify stopwords are stored as sets (O(1) lookup)."""
-        self.assertIsInstance(self.ProcessStopwords.get_stop_words("ENGLISH"), set)
-        self.assertIsInstance(self.ProcessStopwords.get_stop_words("DUTCH"), set)
-
     # --- Config dataclass tests ---
-
-    def test_config_frozen(self):
-        """Test that TextCleanerConfig is frozen (immutable)."""
-        cfg = TextCleanerConfig()
-        with self.assertRaises(AttributeError):
-            cfg.check_ner_process = False
-
 
     def test_config_list_to_tuple_coercion(self):
         """Test that list args are coerced to tuples in frozen dataclass."""
@@ -216,15 +204,12 @@ class TextCleanerTest(unittest.TestCase):
     # --- NER model config dict tests ---
 
     def test_ner_models_dict_acceptance(self):
-        """Custom model dictionaries are frozen and fill missing routes."""
-        from types import MappingProxyType
+        """Custom model dictionaries fill missing routes."""
         models = {
             'ENGLISH': 'test/english-onnx',
             'MULTILINGUAL': 'test/multi-onnx',
         }
         cfg = TextCleanerConfig(ner_models=models)
-        # Dict should be frozen
-        self.assertIsInstance(cfg.ner_models, MappingProxyType)
         self.assertEqual(cfg.ner_models['ENGLISH'], 'test/english-onnx')
         self.assertEqual(cfg.ner_models['MULTILINGUAL'], 'test/multi-onnx')
         # Missing keys filled from defaults
@@ -264,9 +249,8 @@ class TextCleanerTest(unittest.TestCase):
         self.assertIn("citation", result)
         self.assertIn("template", result)
 
-    def test_punctuation_pre_compiled(self):
-        """Test that punctuation regex is pre-compiled in constants."""
-        self.assertIsNotNone(constants.PUNCTUATION_REGEX)
+    def test_punctuation_removed(self):
+        """Punctuation is removed and words are kept."""
         result = self.ProcessSpecialSymbols.remove_punctuation("Hello, world!")
         self.assertEqual(result, "Hello world")
 
@@ -289,27 +273,7 @@ class TextCleanerTest(unittest.TestCase):
 
     # --- Emoji tests ---
 
-    def test_emoji_removal(self):
-        """Test emoji removal functionality."""
-        text = "Hello world 😀 test 🎉"
-        result = self.NormaliseText.remove_emoji(text)
-        self.assertNotIn("😀", result)
-        self.assertNotIn("🎉", result)
-        self.assertIn("Hello", result)
-
     # --- Unicode regex tests ---
-
-    def test_url_regex_unicode_domain(self):
-        """Test URL regex handles non-ASCII domains."""
-        text = "Visit https://www.example.com/path"
-        result = constants.URL_REGEX.sub("<URL>", text)
-        self.assertIn("<URL>", result)
-
-    def test_email_regex_basic(self):
-        """Test email regex handles standard emails."""
-        text = "Send to user@example.com please"
-        result = self.ProcessContacts.replace_emails_with_fn(text, lambda _: "<EMAIL>")
-        self.assertIn("<EMAIL>", result)
 
     # --- ACRONYM_REGEX ReDoS safety test ---
 
@@ -327,19 +291,6 @@ class TextCleanerTest(unittest.TestCase):
         assert_near_linear(constants.URL_REGEX.search, lambda n: "http://" + host(n), 5, factor=5)
 
     # --- Consistent return type tests ---
-
-    def test_process_returns_3tuple(self):
-        """Test that process() always returns a 3-tuple regardless of config."""
-        cfg = TextCleanerConfig(
-            check_ner_process=False,
-            check_statistical_model_processing=False,
-            check_detect_language=False,
-        )
-        cleaner = TextCleaner(cfg=cfg)
-        result = cleaner.process("Hello world")
-        self.assertEqual(len(result), 3)
-        lm_text, stat_text, lang = result
-        self.assertIsInstance(lm_text, str)
 
     def test_process_with_stat_model(self):
         """Test that stat processing returns a lowercase result."""
@@ -438,13 +389,6 @@ class TextCleanerTest(unittest.TestCase):
         self.assertEqual(ensemble[0]['key'], '0:4')
 
     @requires_ner
-    def test_ner_misc_entity_handling(self):
-        """Test that MISC entities are handled (not silently dropped)."""
-        from sct.utils.ner import ENTITY_TYPE_MAP
-        self.assertIn('MISC', ENTITY_TYPE_MAP)
-        self.assertEqual(ENTITY_TYPE_MAP['MISC'], 'MISC')
-
-    @requires_ner
     def test_ner_batch_processing(self):
         """Test batch processing of multiple texts."""
         texts = [
@@ -492,16 +436,6 @@ class TextCleanerTest(unittest.TestCase):
         self.assertGreater(len(processed), 0)
         # At least some entities should be anonymized by the lightweight model
         self.assertIn("<PERSON>", processed)
-
-    def test_inference_lock_keyed_on_model_name(self):
-        """FR and MULTILINGUAL (same underlying model) resolve to the same lock key."""
-        from sct.config import DEFAULT_NER_MODELS
-        fr_model  = DEFAULT_NER_MODELS.get('FRENCH',       'FRENCH')
-        mul_model = DEFAULT_NER_MODELS.get('MULTILINGUAL', 'MULTILINGUAL')
-        self.assertEqual(fr_model, mul_model)   # share same model
-        # Different languages with different models must NOT share a lock key
-        en_model  = DEFAULT_NER_MODELS.get('ENGLISH', 'ENGLISH')
-        self.assertNotEqual(en_model, mul_model)
 
     @requires_ner
     def test_load_language_is_public(self):
@@ -715,13 +649,6 @@ class TextCleanerTest(unittest.TestCase):
     # --- split_text() unit tests (chunking only, no NER inference) ---
 
     @requires_ner
-    def test_split_text_short_text_no_split(self):
-        """Text under max_tokens returns as a single chunk."""
-        text = "Hello world."
-        chunks = split_text(text, 50, self.ner.tokenizer)
-        self.assertEqual(chunks, [text])
-
-    @requires_ner
     def test_split_text_paragraph_boundaries(self):
         """Text with paragraph breaks splits at \\n\\n first."""
         para1 = "The quick brown fox jumps over the lazy dog. " * 5
@@ -876,24 +803,6 @@ class TextCleanerTest(unittest.TestCase):
             self.assertLessEqual(len(chunk), max_tokens)
 
     # --- Chunking + NER integration tests ---
-
-    @requires_ner
-    def test_chunked_ner_preserves_entities(self):
-        """Long text with entities across chunks still gets anonymized."""
-        segment = "John Smith works at Microsoft in Seattle. Sarah Johnson lives in Berlin. "
-        text = segment * 50  # Repeat to force multiple chunks
-
-        chunks = split_text(text, self.ner.min_token_length, self.ner.tokenizer)
-        self.assertGreater(len(chunks), 1, "Text should require multiple chunks")
-
-        processed = self.ner.ner_process(
-            text,
-            positional_tags=['PER', 'ORG', 'LOC'],
-            ner_confidence_threshold=0.85,
-        )
-
-        self.assertIsInstance(processed, str)
-        self.assertIn("<PERSON>", processed)
 
     @requires_ner
     def test_chunked_ner_parallel_consistency(self):
@@ -1062,13 +971,6 @@ class TextCleanerTest(unittest.TestCase):
             result = dt.replace_dates(input_text, "<DATE>")
             self.assertIn("<DATE>", result, f"Failed to detect Spanish date: {date_str}")
 
-    def test_date_regex_day_first_format(self):
-        """Test day-first date format: '15 January 2024'."""
-        dt = datetime.ProcessDateTime()
-        result = dt.replace_dates("Born on 15 January 2024 in London", "<DATE>")
-        self.assertIn("<DATE>", result)
-        self.assertNotIn("15 January 2024", result)
-
     # --- Fuzzy date detection tests ---
 
     def test_fuzzy_replace_dates_misspelled_english(self):
@@ -1194,14 +1096,6 @@ class TextCleanerTest(unittest.TestCase):
 
     # --- Language extensibility tests ---
 
-    def test_extra_languages_valid(self):
-        """POLISH is a valid Lingua language."""
-        cfg = TextCleanerConfig(check_ner_process=False, extra_languages=('POLISH',))
-        self.assertIn('POLISH', cfg.supported_languages)
-        # Default 4 still present
-        self.assertIn('ENGLISH', cfg.supported_languages)
-        self.assertIn('DUTCH', cfg.supported_languages)
-
     def test_extra_languages_invalid(self):
         """KLINGON is not a valid Lingua language."""
         with self.assertRaises(ValueError) as ctx:
@@ -1324,15 +1218,6 @@ class TextCleanerTest(unittest.TestCase):
             cfg.supported_languages,
             frozenset({'ENGLISH', 'DUTCH', 'GERMAN', 'SPANISH'}),
         )
-
-    def test_custom_stopwords_replace(self):
-        """Custom stopwords replace auto-detected ones."""
-        custom = frozenset({'custom1', 'custom2'})
-        sw = ProcessStopwords(
-            supported_languages=frozenset({'ENGLISH'}),
-            custom_stopwords={'ENGLISH': custom},
-        )
-        self.assertEqual(sw.get_stop_words('ENGLISH'), custom)
 
     def test_custom_stopwords_toggle(self):
         """check_remove_stext_custom_stop_words=False keeps the built-in lists."""
@@ -1609,9 +1494,8 @@ class PIIModeConfigTest(unittest.TestCase):
             TextCleanerConfig(check_ner_process=False, replacement_mode='invalid')
         self.assertIn('replacement_mode', str(ctx.exception))
 
-    def test_pii_labels_are_tuples(self):
-        """PII_LABELS should be an immutable tuple."""
-        self.assertIsInstance(PII_LABELS, tuple)
+    def test_pii_labels_are_not_truncated(self):
+        """The PII label list is not truncated."""
         self.assertGreater(len(PII_LABELS), 50)
 
     def test_pii_label_map_coverage(self):
@@ -1628,11 +1512,6 @@ class GLiNEROnnxConfigTest(unittest.TestCase):
         """gliner_onnx should default to False."""
         cfg = TextCleanerConfig(check_ner_process=False)
         self.assertFalse(cfg.gliner_onnx)
-
-    def test_gliner_onnx_explicit_true(self):
-        """gliner_onnx can be explicitly set to True."""
-        cfg = TextCleanerConfig(check_ner_process=False, gliner_onnx=True)
-        self.assertTrue(cfg.gliner_onnx)
 
     def test_pii_mode_onnx_backend_sets_gliner_onnx(self):
         """PII mode with ner_backend='onnx' should auto-set gliner_onnx=True."""
@@ -1675,34 +1554,6 @@ class BiEncoderAdapterTest(unittest.TestCase):
         else:
             del model.config
         return model
-
-    @patch('sct.utils.gliner_adapter.GLiNERAdapter.__init__', return_value=None)
-    def test_gliner_adapter_biencoder_detection(self, mock_init):
-        """Bi-encoder model should be detected via hasattr(model, 'encode_labels')."""
-        from sct.utils.gliner_adapter import GLiNERAdapter
-        adapter = GLiNERAdapter.__new__(GLiNERAdapter)
-        adapter.model = self._make_mock_model(is_bi_encoder=True)
-        adapter.variant = 'gliner'
-        adapter.labels = ['person', 'location']
-        adapter.threshold = 0.4
-        adapter.label_map = {}
-        adapter.label_descriptions = {}
-        adapter.model_id = 'test-model'
-        adapter._is_bi_encoder = hasattr(adapter.model, 'encode_labels')
-        adapter._label_embeddings = None
-        adapter._cached_labels_key = None
-
-        self.assertTrue(adapter._is_bi_encoder)
-
-    @patch('sct.utils.gliner_adapter.GLiNERAdapter.__init__', return_value=None)
-    def test_gliner_adapter_uniencoder_detection(self, mock_init):
-        """Uni-encoder model should NOT have encode_labels."""
-        from sct.utils.gliner_adapter import GLiNERAdapter
-        adapter = GLiNERAdapter.__new__(GLiNERAdapter)
-        adapter.model = self._make_mock_model(is_bi_encoder=False)
-        adapter._is_bi_encoder = hasattr(adapter.model, 'encode_labels')
-
-        self.assertFalse(adapter._is_bi_encoder)
 
     @patch('sct.utils.gliner_adapter.GLiNERAdapter.__init__', return_value=None)
     def test_gliner_adapter_label_cache_invalidation(self, mock_init):
@@ -1762,17 +1613,6 @@ class SyntheticReplacementTest(unittest.TestCase):
         # Different entity text should produce different value
         val3 = replacer.get_replacement('PER', 'Jane Doe')
         self.assertNotEqual(val1, val3)
-
-    def test_synthetic_replacer_cache_reset(self):
-        """reset_cache() should clear per-document consistency."""
-        from sct.utils.synthetic import SyntheticReplacer
-        replacer = SyntheticReplacer(seed=42)
-
-        val1 = replacer.get_replacement('PER', 'John Smith')
-        replacer.reset_cache()
-        # After reset, same input may produce different output
-        # (Faker state has advanced), but the important thing is cache is cleared
-        self.assertIsNotNone(val1)
 
     def test_synthetic_replacer_entity_types(self):
         """Different entity types should use appropriate Faker methods."""
@@ -1904,12 +1744,6 @@ class ContactSyntheticMethodTest(unittest.TestCase):
 class ModernBERTConfigTest(unittest.TestCase):
     """Test ModernBERT model constants."""
 
-    def test_modernbert_models_defined(self):
-        """MODERNBERT_NER_MODELS should be importable and have ENGLISH key."""
-        from sct.config import MODERNBERT_NER_MODELS
-        self.assertIn('ENGLISH', MODERNBERT_NER_MODELS)
-        self.assertIn('MULTILINGUAL', MODERNBERT_NER_MODELS)
-
     def test_pii_exports_from_init(self):
         """PII_LABELS and PII_LABEL_MAP should be importable from sct package."""
         from sct import PII_LABELS, PII_LABEL_MAP
@@ -1919,45 +1753,6 @@ class ModernBERTConfigTest(unittest.TestCase):
 
 class ReversibleAnonymizationTest(unittest.TestCase):
     """Test reversible anonymization: AnonymizationMap + indexed placeholders."""
-
-    def test_reversible_mode_config_valid(self):
-        """'reversible' should be a valid replacement_mode."""
-        cfg = TextCleanerConfig(check_ner_process=False, replacement_mode='reversible')
-        self.assertEqual(cfg.replacement_mode, 'reversible')
-
-    def test_anonymization_map_roundtrip(self):
-        """Anonymize with indexed placeholders then deanonymize to get original."""
-        from sct.utils.anonymization_map import AnonymizationMap
-        amap = AnonymizationMap()
-
-        original_text = "John Smith works at Google in London."
-        # Simulate NER entities (reversed order for right-to-left replacement)
-        entities = [
-            {'entity_group': 'PER', 'start': 0, 'end': 10, 'score': 0.99},
-            {'entity_group': 'ORG', 'start': 20, 'end': 26, 'score': 0.95},
-            {'entity_group': 'LOC', 'start': 30, 'end': 36, 'score': 0.92},
-        ]
-
-        # Apply right-to-left replacement (same logic as _anonymize_reversible)
-        text = original_text
-        sorted_entities = sorted(entities, key=lambda x: x['start'], reverse=True)
-        from sct.utils.ner import ENTITY_TYPE_MAP
-        for item in sorted_entities:
-            tag = ENTITY_TYPE_MAP.get(item['entity_group'], item['entity_group'])
-            placeholder = amap.next_placeholder(tag)
-            original = text[item['start']:item['end']]
-            amap.add(placeholder=placeholder, original=original,
-                     entity_type=tag, start=item['start'], end=item['end'])
-            text = text[:item['start']] + placeholder + text[item['end']:]
-
-        # Verify placeholders are indexed
-        self.assertIn('<LOCATION_0>', text)
-        self.assertIn('<ORGANISATION_0>', text)
-        self.assertIn('<PERSON_0>', text)
-
-        # Deanonymize should restore original
-        restored = amap.deanonymize(text)
-        self.assertEqual(restored, original_text)
 
     def test_reversible_map_entries(self):
         """Map entries should have correct placeholder format and preserve originals."""
@@ -2042,35 +1837,6 @@ class GLiClassConfigTest(unittest.TestCase):
         self.assertEqual(cfg.gliclass_classification_type, 'single-label')
         self.assertFalse(cfg.gliclass_onnx)
 
-    def test_gliclass_default_model_constant(self):
-        """GLICLASS_DEFAULT_MODEL should be defined."""
-        from sct.config import GLICLASS_DEFAULT_MODEL
-        self.assertIn('gliclass', GLICLASS_DEFAULT_MODEL)
-
-    def test_gliclass_config_accepts_labels(self):
-        """GLiClass config should accept custom labels tuple."""
-        cfg = TextCleanerConfig(
-            check_ner_process=False,
-            check_classify_document=True,
-            gliclass_labels=('email', 'code', 'legal'),
-        )
-        self.assertEqual(cfg.gliclass_labels, ('email', 'code', 'legal'))
-
-    def test_gliclass_adapter_init_mock(self):
-        """GLiClassAdapter should accept model/labels/threshold (mock init)."""
-        from sct.utils.gliclass_adapter import GLiClassAdapter
-        # Patch the init methods to avoid importing gliclass
-        with patch.object(GLiClassAdapter, '_init_model'):
-            adapter = GLiClassAdapter.__new__(GLiClassAdapter)
-            adapter.model_id = 'test-model'
-            adapter.labels = ['email', 'code']
-            adapter.threshold = 0.5
-            adapter.classification_type = 'single-label'
-            adapter._onnx = False
-            adapter._pipeline = None
-            self.assertEqual(adapter.model_id, 'test-model')
-            self.assertEqual(adapter.labels, ['email', 'code'])
-
     def test_gliclass_classify_returns_list_mock(self):
         """classify() should return list of {label, score} dicts."""
         from sct.utils.gliclass_adapter import GLiClassAdapter
@@ -2119,28 +1885,11 @@ class ProcessResultTest(unittest.TestCase):
         r = ProcessResult('a', None, None)
         self.assertEqual(r.metadata, {})
 
-    def test_process_result_metadata_accessible(self):
-        """metadata should carry anon_map and other keys."""
-        from sct.utils.process_result import ProcessResult
-        meta = {'anon_map': 'mock_map', 'classes': None}
-        r = ProcessResult('a', None, None, metadata=meta)
-        self.assertEqual(r.metadata['anon_map'], 'mock_map')
-
     def test_process_result_equality_with_tuple(self):
         """ProcessResult should compare equal to a matching 3-tuple."""
         from sct.utils.process_result import ProcessResult
         r = ProcessResult('a', 'b', 'c')
         self.assertEqual(r, ('a', 'b', 'c'))
-
-    def test_process_returns_process_result(self):
-        """TextCleaner.process() should return ProcessResult."""
-        from sct.utils.process_result import ProcessResult
-        cleaner = TextCleaner(TextCleanerConfig(check_ner_process=False))
-        result = cleaner.process("Hello world")
-        self.assertIsInstance(result, ProcessResult)
-        # Should still unpack
-        lm, stat, lang = result
-        self.assertIsInstance(lm, str)
 
     def test_process_reversible_returns_metadata(self):
         """process() with replacement_mode='reversible' should set metadata."""

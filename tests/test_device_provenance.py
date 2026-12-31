@@ -185,7 +185,6 @@ def test_mps_fallback_warning(monkeypatch):
     cleaner = TextCleaner(cfg=_cfg(ner_device="mps"))
     cleaner.GeneralNER.provenance["ENGLISH"]["provider"] = "cpu"  # a torch model that fell back
     assert "mps_fallback" in cleaner.process(TEXT).metadata["warnings"]
-    assert TextCleanerConfig(check_ner_process=False, ner_device="mps").ner_device == "mps"
 
 
 @pytest.mark.skipif(

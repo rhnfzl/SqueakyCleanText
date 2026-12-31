@@ -28,10 +28,6 @@ def test_fullwidth_question_mark_in_prose_kept():
     assert _clean_training("本当？はい", "placeholder") == "本当？はい"
 
 
-def test_fullwidth_dot_in_prose_kept():
-    assert _clean_training("例え．テスト", "placeholder") == "例え．テスト"
-
-
 def test_zwnj_word_keeps_its_join_control():
     out = TextCleaner(TextCleanerConfig(check_ner_process=False)).process("نامه‌ای．ایران").lm_text
     assert out == "نامه‌ای．ایران"

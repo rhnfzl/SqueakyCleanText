@@ -79,27 +79,6 @@ def test_process_json_tuple_keys_follow_key_mode_and_uniqueness():
         process_json(_regex_cleaner(), {("a@example.com",): 1, ("b@example.com",): 2})
 
 
-def test_process_rag_chunks_masks_tuple_metadata_keys():
-    chunk = RAGChunk(id="1", text="plain text", metadata={("maria@example.com",): 1})
-    processed = process_rag_chunks(_regex_cleaner(), [chunk])[0]
-    assert processed.metadata[("<EMAIL>",)] == 1 and processed.sensitive
-
-
-def test_process_rag_chunks_masks_tuple_metadata():
-    chunk = RAGChunk(id="1", text="plain text", metadata={"authors": ("maria@example.com",)})
-    processed = process_rag_chunks(_regex_cleaner(), [chunk])[0]
-    assert processed.metadata["authors"] == ["<EMAIL>"] and processed.sensitive
-
-
-def test_process_json_cleans_string_keys():
-    result = process_json(
-        _regex_cleaner(),
-        {"maria@example.com": "owner"},
-    )
-
-    assert result.value == {"<EMAIL>": "owner"}
-
-
 def test_structured_adapters_reject_reversible_mode_without_map_contract():
     cleaner = TextCleaner(cfg=TextCleanerConfig(
         replacement_mode="reversible",

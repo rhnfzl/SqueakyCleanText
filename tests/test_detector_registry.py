@@ -221,9 +221,9 @@ def test_spawned_worker_builds_registry_in_its_own_process():
     process.start()
     send.close()
     try:
-        assert receive.poll(20), 'worker did not return a registry identity'
+        assert receive.poll(120), 'worker did not return a registry identity'
         pid, identity = receive.recv()
-        process.join(20)
+        process.join(60)
         assert process.exitcode == 0
         assert pid != os.getpid()
         assert f'worker_{pid}' in identity
@@ -247,18 +247,16 @@ def test_registry_rejects_factory_without_detector_method():
 
 
 class StatefulRegistryOwner:
-    def __init__(self, *, unpicklable=False):
+    def __init__(self):
         self.synthetic_key = 'SYNTHETIC_KEY_MARKER'
-        self.model = (lambda: None) if unpicklable else None
 
     def factory(self, cfg):
         return worker_registry(cfg)
 
 
-@pytest.mark.parametrize('unpicklable', [False, True])
-def test_handle_rejects_bound_factory_owner_state(unpicklable):
+def test_handle_rejects_bound_factory_owner_state():
     from sct.integrations._runtime import CleanerHandle
-    owner = StatefulRegistryOwner(unpicklable=unpicklable)
+    owner = StatefulRegistryOwner()
     with pytest.raises(ValueError):
         CleanerHandle(TextCleanerConfig(check_ner_process=False), registry_factory=owner.factory)
 

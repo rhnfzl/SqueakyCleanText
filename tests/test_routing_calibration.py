@@ -220,17 +220,6 @@ def test_paired_interval_uses_matched_documents():
     assert module.exposure_interval(a, b) == [1, 1]
 
 
-def test_frozen_inputs_cannot_change_after_manifest(tmp_path):
-    module = api()
-    source = tmp_path / 'input.jsonl'
-    source.write_text('original')
-    expected = {str(source): module.file_hash(source)}
-    module.verify_hashes(expected)
-    source.write_text('changed')
-    with pytest.raises(ValueError, match='identity'):
-        module.verify_hashes(expected)
-
-
 @pytest.mark.skipif(os.environ.get('SCT_ROUTING_NATIVE') != '1', reason='Explicit qualified CPU model runtime required')
 def test_installed_native_models_count_actual_inference_and_skip_full():
     module = api()

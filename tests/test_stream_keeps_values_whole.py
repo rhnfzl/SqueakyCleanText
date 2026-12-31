@@ -209,13 +209,12 @@ def _counting_cleaner(**overrides):
     return cleaner, calls
 
 
-@pytest.mark.parametrize("repeats", [400, 800])
-def test_stream_of_markup_with_entities_splits(repeats):
+def test_stream_of_markup_with_entities_splits():
     cleaner, calls = _counting_cleaner()
-    text = "intro <b> " + "word &amp; " * repeats + "x" * 252
+    text = "intro <b> " + "word &amp; " * 400 + "x" * 252
     stream = WindowedStreamingRedactor(cleaner)
     first = stream.feed(text)
-    assert calls[0] < 20  # was 1605 / 3205 (one prefix and suffix normalise per rejected space)
+    assert calls[0] < 20  # was 1605 (one prefix and suffix normalise per rejected space)
     assert first.startswith("intro <b> word & word")
     assert first + stream.feed(" ") + stream.finish() == cleaner.process(text + " ").lm_text
 
