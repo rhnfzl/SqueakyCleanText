@@ -940,7 +940,7 @@ def _false_positive(run, context_doc):
                     signature=f"false_positive|{run.preset}|{'+'.join(run.case['scripts'])}{run.suffix}")]
 
 
-_FASTEST_SMALL: dict[str, float] = defaultdict(float)  # preset -> least CPU time of a small run in _slow
+_SMALL_RUNS: dict[str, list[float]] = defaultdict(list)  # preset -> CPU time of every small run in _slow
 
 
 def _slow(run):
@@ -951,10 +951,12 @@ def _slow(run):
     small = large = float("inf")
     for _ in range(3):  # noise only adds time: a first run within the limit is enough, best of three before a report
         large = min(large, _seconds(run.placeholder, left + "".join(chars) + " "))
-        if large <= 8 * _FASTEST_SMALL[run.preset] + 0.05:
-            return []  # within the limit unless the small one beats every small one so far
+        known = _SMALL_RUNS[run.preset]
+        # Three known small runs: one alone can be too slow by noise, and would then hide every slow case after it.
+        if large <= (8 * min(known) if len(known) >= 3 else 0) + 0.05:
+            return []
         small = min(small, _seconds(run.placeholder, left + "".join(chars[:2000]) + " "))
-        _FASTEST_SMALL[run.preset] = min(small, _FASTEST_SMALL[run.preset] or small)
+        known.append(small)
         if large <= 8 * small + 0.05:
             return []
     return [_record(run, left + "".join(chars) + " ", "slow", "placeholder",
