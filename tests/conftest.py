@@ -5,7 +5,7 @@ import gc
 import pytest
 
 from sct.config import DEFAULT_TORCH_NER_MODELS, LANG_KEYS
-from sct.utils.ner import _LIVE_NER, _SHARED_MODELS
+from sct.utils import ner
 
 # Lightweight ONNX test model shared by all NER tests (never production 7GB models)
 TEST_NER_MODELS = {k: "protectai/bert-base-NER-onnx" for k in LANG_KEYS}
@@ -28,23 +28,18 @@ def pytest_collection_finish():
 
 
 @pytest.fixture(scope="module")
-def _kept_models():
-    return []
-
-
-@pytest.fixture
-def keep_shared_models(_kept_models):
-    """Keep the ONNX models a test loaded until its module ends, so the next cleaner shares them like in one process.
-
-    Not for modules that replace the model loader: a later test would get the kept model instead of its fake."""
-    yield
-    _kept_models[:] = _SHARED_MODELS.values()
+def keep_shared_models():
+    """Hold the ONNX models that cleaners share until the module ends, not only while one cleaner lives: each
+    load takes about half a second. Not for modules that replace the loader, as a fake would be shared too."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ner, "_SHARED_MODELS", {})
+        yield
 
 
 @pytest.fixture(autouse=True)
 def _free_dropped_models():
     """Collect a test's models right after it: cleaners sit in reference cycles, and each holds about 500 MB."""
-    before = len(_LIVE_NER)
+    before = len(ner._LIVE_NER)
     yield
-    if len(_LIVE_NER) > before:
+    if len(ner._LIVE_NER) > before:
         gc.collect()

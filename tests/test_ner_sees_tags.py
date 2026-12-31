@@ -10,6 +10,7 @@ from tests.conftest import TEST_NER_MODELS, TEST_NER_REVISIONS
 from tests.helpers import FakeRunDetector, word_ner
 
 pytest.importorskip("faker")
+pytestmark = pytest.mark.usefixtures("keep_shared_models")
 
 DOCS = [
     "Jan de Vries werkt bij Philips in Eindhoven, mail jan@vries.nl.",
@@ -24,7 +25,9 @@ MODES = ("placeholder", "synthetic", "reversible")
 def _cleaner(mode, **overrides):
     return TextCleaner(
         TextCleanerConfig(ner_models=TEST_NER_MODELS,
-                          ner_model_revisions=TEST_NER_REVISIONS, replacement_mode=mode, **overrides),
+                          ner_model_revisions=TEST_NER_REVISIONS, replacement_mode=mode,
+                          onnx_intra_op_threads=1,  # parallel test workers already fill the CPUs
+                          **overrides),
         include_entities=True,
     )
 

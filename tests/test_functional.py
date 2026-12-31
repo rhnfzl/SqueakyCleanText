@@ -20,6 +20,8 @@ from sct.config import DEFAULT_NER_MODELS, PII_DEFAULT_MODEL
 from sct.utils.ner import ENTITY_TYPE_MAP
 from tests.conftest import TEST_NER_MODELS, TEST_NER_REVISIONS, TEST_TORCH_NER_MODELS
 
+pytestmark = pytest.mark.usefixtures("keep_shared_models")
+
 # Derive entity tags from the authoritative map — stays in sync automatically
 ENTITY_TAGS = tuple(f"<{v}>" for v in ENTITY_TYPE_MAP.values())
 
