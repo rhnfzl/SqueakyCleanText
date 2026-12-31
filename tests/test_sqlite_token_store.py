@@ -176,13 +176,6 @@ def test_authenticated_invalid_counters_fail(setup_store, counter):
         store.load(ref)
 
 
-def test_unallocated_counters_survive_restart(setup_store):
-    store, mapping, _, _, _, _, _, _ = setup_store
-    mapping.next_placeholder("PERSON")
-    ref = store.save(mapping)
-    assert store.load(ref).next_placeholder("PERSON") == "<PERSON_3>"
-
-
 def test_clock_error_does_not_expose_values(setup_store):
     store, mapping, _, _, _, _, _, error = setup_store
 

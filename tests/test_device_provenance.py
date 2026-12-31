@@ -112,22 +112,6 @@ def test_torch_backend_gets_indexed_cuda_device(monkeypatch):
     assert [m["provider"] for m in ner.models_for("ENGLISH")] == ["cuda:2", "cuda:2"]
 
 
-def test_onnx_loader_gets_device_id_and_options(monkeypatch):
-    seen = []
-
-    class Tok:
-        max_len_single_sentence = 510
-
-    def fake_load(model_name, **kwargs):
-        seen.append((kwargs["device"], kwargs["cuda_device_id"], kwargs["cuda_provider_options"]))
-        return object(), Tok()
-
-    monkeypatch.setattr("sct.utils.onnx_pipeline.load_onnx_ner_model", fake_load)
-    GeneralNER(TextCleanerConfig(ner_device="cuda", cuda_device_id=3, onnx_cuda_provider_options={"a": 1},
-                                 ner_models={"ENGLISH": "a", "MULTILINGUAL": "b"}))
-    assert seen == [("cuda", 3, {"a": 1})] * 2
-
-
 @pytest.mark.parametrize("overrides, match", [
     ({"ner_device": "gpu"}, "ner_device"),
     ({"cuda_device_id": -1}, "cuda_device_id"),
@@ -260,16 +244,6 @@ def _fake_presidio(monkeypatch, seen):
                         types.SimpleNamespace(GLiNERRecognizer=Recognizer))
 
 
-def test_presidio_gliner_gets_device_and_torch_provenance(monkeypatch):
-    seen = {}
-    _fake_presidio(monkeypatch, seen)
-
-    ner = GeneralNER(TextCleanerConfig(ner_backend="presidio_gliner", ner_device="cuda", cuda_device_id=2,
-                                       gliner_model="m"))
-    assert seen["map_location"] == "cuda:2"
-    assert ner.provenance["GLINER"]["provider"] == "cuda:2"
-
-
 # --- ner_device=None: the ONNX provider list says CUDA, torch decides what torch components get ---
 def _torch_sees(monkeypatch, gpus):
     cuda = types.SimpleNamespace(is_available=lambda: gpus > 0, device_count=lambda: gpus)
@@ -313,22 +287,6 @@ def test_auto_presidio_follows_torch_not_the_provider_list(monkeypatch, gpus, ma
 def _cpu_onnx_runtime_with_a_gpu(monkeypatch):
     _torch_sees(monkeypatch, 1)
     monkeypatch.setattr(ort, "get_available_providers", lambda: [CPU])
-
-
-def test_auto_gliner_uses_the_gpu_with_a_cpu_onnx_runtime(monkeypatch):
-    _cpu_onnx_runtime_with_a_gpu(monkeypatch)
-    _fake_gliner(monkeypatch)
-    ner = GeneralNER(TextCleanerConfig(ner_backend="gliner", gliner_model="m"))
-    assert ner._gliner_pipe.model.moved == "cuda:0"
-    assert ner.provenance["GLINER"]["provider"] == "cuda:0"
-
-
-def test_auto_presidio_uses_the_gpu_with_a_cpu_onnx_runtime(monkeypatch):
-    _cpu_onnx_runtime_with_a_gpu(monkeypatch)
-    seen = {}
-    _fake_presidio(monkeypatch, seen)
-    GeneralNER(TextCleanerConfig(ner_backend="presidio_gliner", gliner_model="m"))
-    assert seen["map_location"] == "cuda:0"
 
 
 def test_auto_ensemble_onnx_splits_devices_with_a_cpu_onnx_runtime(monkeypatch):

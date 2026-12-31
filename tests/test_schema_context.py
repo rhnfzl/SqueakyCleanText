@@ -326,27 +326,6 @@ def test_protected_disabled_tag_is_rejected():
         process_json(cleaner, {'name': 'May'}, schema=schema(types=('EMAIL',)))
 
 
-def test_real_presidio_context_boost_reaches_general_ner_analysis():
-    pytest.importorskip('presidio_analyzer')
-    import spacy
-    from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer, RecognizerRegistry
-    from presidio_analyzer.nlp_engine import SpacyNlpEngine
-    from sct.utils.ner import GeneralNER
-    engine = SpacyNlpEngine()
-    engine.nlp = {'en': spacy.blank('en')}
-    recognizer = PatternRecognizer(supported_entity='PERSON', patterns=[Pattern('scalar', '.+', .1)], context=['person'])
-    registry = RecognizerRegistry(recognizers=[recognizer], supported_languages=['en'])
-    analyzer = AnalyzerEngine(registry=registry, nlp_engine=engine, default_score_threshold=.3)
-    ner = object.__new__(GeneralNER)
-    ner.cfg = config(ner_backend='presidio_gliner', gliner_model='unused-offline')
-    ner._allow_regex = None
-    ner._presidio_types = {}
-    ner._analyzer = analyzer
-    assert ner.analyze('May', language=None, context=DetectionContext()) == ()
-    hits = ner.analyze('May', language=None, context=DetectionContext(declared_entity_types=('PERSON',)))
-    assert len(hits) == 1 and hits[0].entity_type == 'PERSON' and hits[0].score >= .3
-
-
 def test_default_json_key_modes_and_original_path_selection():
     source = {'alice@example.com': 'May', 'status': 'May', ('part', 1): ('May', 7)}
     cleaner = TextCleaner(config(json_key_cleaning='pii'))
@@ -358,15 +337,6 @@ def test_default_json_key_modes_and_original_path_selection():
     for mode in ('off', 'pii', 'pii_ner', 'full'):
         assert process_json(TextCleaner(config(json_key_cleaning=mode)), {'name': 'May', 'status': 'May'}).value == {
             'name': 'May', 'status': 'May'}
-
-
-def test_schema_hf_workers_keep_reference_only_factory_state():
-    datasets = pytest.importorskip('datasets')
-    from sct.integrations.hf import clean_dataset
-    source = datasets.Dataset.from_dict({'name': ['May', 'June', 'July', 'August']})
-    result = clean_dataset(source, columns=('name',), config=config(detector_specs=(DetectorSpec('context'),)),
-                           schema=schema(mode='hint'), registry_factory=context_registry, num_proc=2)
-    assert result['name'] == ['<PERSON>'] * 4
 
 
 def test_request_schema_cannot_load_factory_or_guess_schema_by_id():

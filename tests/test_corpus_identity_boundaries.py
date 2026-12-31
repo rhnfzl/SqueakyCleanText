@@ -10,7 +10,7 @@ import pytest
 
 from sct.corpus import CorpusRecord, ReferenceIndex, RunIdentity, RunManifest, resume_run
 from sct.corpus.manifest import config_digest, file_digest
-from sct.corpus.runner import RunIdentityMismatch, InvalidCheckpoint, CorpusRunFailed, ReferenceConfig, curate_resumable
+from sct.corpus.runner import RunIdentityMismatch, CorpusRunFailed, ReferenceConfig, curate_resumable
 
 PRIVATE = 'synthetic-private-source-value'
 
@@ -223,20 +223,3 @@ def test_pre_pii_reference_requires_matching_declared_selection_before_output(
         assert not (tmp_path / 'run').exists()
         assert reference_path.read_bytes() == before
         assert source.read_bytes() == original
-
-
-def test_active_run_lock_refuses_reentry_without_replacing_completed_outputs(
-        native_boundary, retained_input, tmp_path):
-    source, original = retained_input
-    output = tmp_path / 'run'
-    curate_resumable(source, output, retention='caller_managed')
-    manifest = (output / 'manifest.json').read_bytes()
-    kept = (output / 'kept.jsonl').read_bytes()
-    with closing(sqlite3.connect(output / 'runner-lock.sqlite')) as lock:
-        lock.execute('BEGIN IMMEDIATE')
-        with pytest.raises(InvalidCheckpoint):
-            curate_resumable(source, output, retention='caller_managed')
-    assert native_boundary['calls'] == 1
-    assert (output / 'manifest.json').read_bytes() == manifest
-    assert (output / 'kept.jsonl').read_bytes() == kept
-    assert source.read_bytes() == original

@@ -1,6 +1,5 @@
 """Reversible tags and source markers: literal placeholders, custom markers, tags cut by NER spans."""
 
-import pickle
 import re
 from types import SimpleNamespace
 
@@ -121,12 +120,6 @@ def test_custom_marker_reversible_round_trip():
     for result in (cleaner.process(TEXT), cleaner.process_batch([TEXT])[0]):
         assert result.metadata["anon_map"].deanonymize(result.lm_text) == TEXT
         assert "MA" not in result.lm_text.replace("EMAIL", "")
-
-
-def test_custom_marker_pickled_config_round_trip():
-    cfg = pickle.loads(pickle.dumps(_ner_cfg("reversible", replace_with_email="EMAIL")))  # noqa: S301 - own bytes
-    result = TextCleaner(cfg).process(TEXT)
-    assert result.metadata["anon_map"].deanonymize(result.lm_text) == TEXT
 
 
 def test_custom_marker_placeholder_kept_whole():

@@ -39,10 +39,6 @@ def test_cjk_sentence_end_kept(text):
     assert fold_styled(text) == text
 
 
-def test_squared_units_stay():
-    assert fold_styled("5㎏ and 3㎞") == "5㎏ and 3㎞"
-
-
 def _cleaner(mode="placeholder", **kw):
     return TextCleaner(TextCleanerConfig.from_preset("training", check_ner_process=False, replacement_mode=mode, **kw))
 

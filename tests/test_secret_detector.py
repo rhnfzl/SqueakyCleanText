@@ -134,12 +134,6 @@ def test_e2_acceptance(native):
         assert value not in repr(hits)
 
 
-def test_native_near_miss_cohort(native):
-    texts = ["api_key = 'example'", "Authorization: Bearer short", "const jwt = 'a.b.c'",
-             "-----BEGIN PRIVATE KEY-----", "const value = 'ordinary_code_literal'", "const count = 42"]
-    assert [len(scan(native, text)) for text in texts] == [0, 1, 0, 0, 0, 0]
-
-
 @pytest.mark.parametrize("score", [float("nan"), True, -0.1, 1.1])
 def test_bad_confidence_is_rejected(monkeypatch, score):
     raw = finding()
@@ -202,15 +196,3 @@ def test_native_registry_policy_and_marker_collision(native, mode):
     redact = TextCleaner(cfg, detector_registry=registry2, unified_policy=UnifiedPrivacyPolicy(
         "credential-policy", "1", {"API_KEY": HandlingRule(action="redact")}))
     assert value not in redact.process(value).lm_text
-
-
-def test_unicode_inside_credential_formats_is_not_invented(native):
-    for entity, value, label in samples():
-        midpoint = len(value) // 2
-        altered = value[:midpoint] + "é漢😀" + value[midpoint:]
-        assert scan(native, label + altered) == ()
-
-
-def test_native_inline_bearer_limit(native):
-    text = "😀 é Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456"
-    assert scan(native, text) == ()

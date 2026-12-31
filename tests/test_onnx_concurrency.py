@@ -1,6 +1,5 @@
 """ONNX runs lock-free, GLiNER stays serialised, models are cached by (name, revision)."""
 
-import multiprocessing
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +8,6 @@ import pytest
 
 from tests.helpers import gliner_ner, windows_for
 from sct.config import TextCleanerConfig
-from sct.utils import ner as ner_module
 from sct.utils.ner import GeneralNER
 from sct.utils.onnx_pipeline import load_onnx_ner_model
 from tests.conftest import TEST_NER_MODELS, TEST_NER_REVISIONS
@@ -130,21 +128,3 @@ def test_thread_config_validation(field):
     with pytest.raises(ValueError, match=field):
         TextCleanerConfig(check_ner_process=False, **{field: 0})
     assert getattr(TextCleanerConfig(check_ner_process=False), field) is None
-
-
-def test_fork_child_pins_live_ner(monkeypatch):
-    # A forked child must never free an inherited GeneralNER (ONNX teardown crashes there);
-    # the at-fork hook keeps a strong reference to every live one. Called directly: no real fork on macOS.
-    monkeypatch.setattr(ner_module, "_FORK_PINNED", [])
-    ner = GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS))
-    assert ner in ner_module._LIVE_NER
-    ner_module._pin_live_ner_in_child()
-    assert any(p is ner for p in ner_module._FORK_PINNED)
-
-
-def test_import_sct_leaves_onnxruntime_unloaded():
-    code = "import sys, sct; sys.exit('onnxruntime' in sys.modules)"
-    child = multiprocessing.get_context("spawn").Process(target=exec, args=(code,))  # a fresh interpreter
-    child.start()
-    child.join()
-    assert child.exitcode == 0

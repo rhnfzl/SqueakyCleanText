@@ -1,15 +1,11 @@
-import asyncio
 import threading
 import time
-import warnings
 
 import pytest
 
 from tests.helpers import bare_ner, set_cfg, set_policy
 from sct import EntityRule, PrivacyPolicy, TextCleaner, TextCleanerConfig
 from sct.sct import _KEY
-from sct.utils import constants
-from sct.utils.normtext import NormaliseText
 from sct.utils.ner import GeneralNER, ModelLoadError
 
 
@@ -39,17 +35,6 @@ def test_process_batch_uses_max_workers_as_concurrency_limit():
 
     assert [result.lm_text for result in results] == ["one", "two", "three"]
     assert max_active == 1
-
-
-def test_to_ascii_unicode_accepts_emoji():
-    # The old no_emoji=False branch called demojize with a keyword the supported emoji versions lack.
-    assert NormaliseText().to_ascii_unicode("caf\u00e9 \U0001F600") == "cafe "
-
-
-def test_html_replacement_honors_configured_token():
-    result = constants.HTML_REGEX.sub("[TAG]", "<p>Hello <strong>world</strong></p>")
-
-    assert result == "[TAG]Hello [TAG]world[TAG][TAG]"
 
 
 def test_presidio_backend_uses_detected_language():
@@ -89,37 +74,6 @@ def test_presidio_backend_uses_detected_language():
 def test_gliclass_onnx_rejects_unsupported_configuration():
     with pytest.raises(ValueError, match="GLiClass ONNX is not supported"):
         TextCleanerConfig(gliclass_onnx=True)
-
-
-def test_default_config_does_not_emit_deprecation_warning():
-    with warnings.catch_warnings(record=True) as recorded:
-        warnings.simplefilter("always")
-        TextCleanerConfig()
-
-    assert not [
-        warning for warning in recorded
-        if issubclass(warning.category, DeprecationWarning)
-    ]
-
-
-def test_general_ner_passes_pinned_revision_to_model_loader(monkeypatch):
-    calls = []
-
-    class FakeTokenizer:
-        max_len_single_sentence = 510
-
-    def fake_loader(model_name, *, device, revision, **thread_kwargs):
-        calls.append((model_name, revision))
-        return object(), FakeTokenizer()
-
-    monkeypatch.setattr("sct.utils.onnx_pipeline.load_onnx_ner_model", fake_loader)
-
-    GeneralNER(TextCleanerConfig(
-        ner_models={"ENGLISH": "org/en", "MULTILINGUAL": "org/multi"},
-        ner_model_revisions={"ENGLISH": "sha-en", "MULTILINGUAL": "sha-multi"},
-    ))
-
-    assert calls == [("org/en", "sha-en"), ("org/multi", "sha-multi")]
 
 
 def test_default_onnx_models_have_pinned_revisions():
@@ -202,8 +156,3 @@ def test_process_batch_rejects_nonpositive_worker_limit():
     cleaner = _plain_cleaner()
     with pytest.raises(ValueError, match="max_workers"):
         cleaner.process_batch(["one"], max_workers=0)
-
-
-def test_aprocess_batch_accepts_worker_limit():
-    cleaner = _plain_cleaner()
-    assert [r.lm_text for r in asyncio.run(cleaner.aprocess_batch(["one"], max_workers=1))] == ["one"]

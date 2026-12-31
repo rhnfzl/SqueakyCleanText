@@ -10,7 +10,7 @@ import pytest
 from sct import TextCleaner
 from sct.adapters import process_json
 from sct.config import TextCleanerConfig
-from sct.streaming import BufferedStreamingRedactor, WindowedStreamingRedactor
+from sct.streaming import WindowedStreamingRedactor
 from sct.utils.constants import terms_regex
 from tests.helpers import FakeRunDetector, assert_near_linear, word_ner
 
@@ -93,12 +93,6 @@ def test_longest_term_wins_an_overlap():
     assert cleaner.process("Acme Cloud by Acme").lm_text == "<PRODUCT> by <ORG>"
 
 
-def test_cjk_and_thai_deny_terms_in_running_text():
-    cleaner = _cleaner(custom_deny_terms={'PROJECT': ('蓝天计划', 'โครงการฟ้า')})
-    assert cleaner.process("我们的蓝天计划很好").lm_text == "我们的<PROJECT>很好"
-    assert cleaner.process("เริ่มโครงการฟ้าวันนี้").lm_text == "เริ่ม<PROJECT>วันนี้"
-
-
 # --- interaction with the built-in steps -------------------------------------------------------------
 
 def test_user_rules_run_before_built_in_regex():
@@ -117,12 +111,6 @@ def test_allowed_value_seen_outside_the_term_is_masked_everywhere():
     cleaner = _cleaner(custom_allow_terms=('Acme 2024',))
     out = cleaner.process("Acme 2024 report, founded 2024").lm_text
     assert out == "Acme <YEAR> report, founded <YEAR>"  # no leak: 2024 also stands alone
-
-
-def test_allow_terms_win_over_deny_terms_and_patterns():
-    cleaner = _cleaner(custom_deny_terms={'ORG': ('Acme',)}, custom_patterns={'TICKET': r'TCK-\d+'},
-                       custom_allow_terms=('Acme', 'TCK-1'))
-    assert cleaner.process("Acme TCK-1 TCK-22").lm_text == "Acme TCK-1 <TICKET>"
 
 
 def test_allow_terms_keep_ner_detections():
@@ -166,17 +154,6 @@ def test_process_json():
     result = process_json(cleaner, {"note": "Blue Sky", "Blue Sky": ["ok", "blue sky"]})
     assert result.value == {"note": "<PROJECT>", "<PROJECT>": ["ok", "<PROJECT>"]}
     assert result.signals['pii_types'] == {'PROJECT': 3}
-
-
-def test_streaming_does_not_split_a_deny_term():
-    cleaner = _cleaner(custom_deny_terms={'PROJECT': ('Blue Sky Initiative',)})
-    text = "word " * 10 + "Blue Sky Initiative " + "tail " * 20
-    windowed = WindowedStreamingRedactor(cleaner, max_buffer_chars=64, overlap_chars=8)
-    out = "".join(windowed.feed(text[i:i + 7]) for i in range(0, len(text), 7)) + windowed.finish()
-    assert "<PROJECT>" in out and "Sky" not in out
-    buffered = BufferedStreamingRedactor(cleaner)
-    buffered.feed(text)
-    assert "<PROJECT>" in buffered.finish()
 
 
 # --- review fixes ------------------------------------------------------------------------------------

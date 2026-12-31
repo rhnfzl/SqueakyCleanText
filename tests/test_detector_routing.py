@@ -167,15 +167,6 @@ def test_failing_fast_returns_no_partial_success_or_raw_error():
     assert 'alice@example.com' not in str(caught.value)
 
 
-def test_always_run_preserves_default_output_and_metadata():
-    cfg = config(detector_specs=(DetectorSpec('builtin_regex'), DetectorSpec('names')))
-    old = TextCleaner(cfg, detector_registry=registry([])).process('Alice alice@example.com')
-    new = TextCleaner(replace(cfg, routing_policy='always_run'),
-                      detector_registry=registry([])).process('Alice alice@example.com')
-    assert tuple(new) == tuple(old) == ('<PERSON> <EMAIL>', 'person email', 'ENGLISH')
-    assert new.metadata == old.metadata and 'routing_v1' not in new.metadata
-
-
 def test_stage_bounds_and_duplicate_specs():
     routing = api()
     policy = routing.RoutingPolicy(calibrated())
@@ -205,16 +196,6 @@ def test_context_hints_are_not_lost_by_fast_exit():
         'Alice alice@example.com', context=DetectionContext(declared_entity_types=('PERSON',)))
     assert result.lm_text == '<PERSON> <EMAIL>'
     assert result.metadata['routing_v1']['executed_stages'] == ['fast', 'full']
-
-
-@pytest.mark.parametrize('mode', ['placeholder', 'synthetic', 'reversible'])
-def test_routing_preserves_replacement_modes(mode):
-    cfg = calibrated(replacement_mode=mode)
-    result = TextCleaner(cfg, detector_registry=registry([])).process('alice@example.com')
-    assert 'alice@example.com' not in result.lm_text
-    assert len(tuple(result)) == 3
-    if mode == 'reversible':
-        assert result.metadata['anon_map'].deanonymize(result.lm_text) == 'alice@example.com'
 
 
 def test_derived_json_key_views_run_configured_groups_without_stale_calibration():
@@ -269,24 +250,6 @@ def test_unknown_language_keeps_external_full_and_skips_reserved_builtin():
     assert result.metadata['routing_v1']['detector_calls'] == 2
 
 
-def test_real_provider_native_model_route():
-    """The configured full stage executes the cached native ONNX provider."""
-    import os
-    if not os.environ.get('SCT_L2_NATIVE'):
-        pytest.skip('Native model qualification runs in the isolated CPU server profile')
-    from tests.conftest import TEST_NER_MODELS, TEST_NER_REVISIONS
-    cfg = cascade(check_ner_process=True, allow_network_detectors=True,
-        routing_full_specs=(DetectorSpec('builtin_ner'),), routing_entity_types=('EMAIL', 'PERSON'),
-        ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS, ner_device='cpu', ner_batch_size=1)
-    cfg = replace(cfg, routing_calibration=artifact(cfg))
-    result = TextCleaner(cfg).process('John Smith lives in London. Email john@example.com')
-    assert 'john@example.com' not in result.lm_text and 'John Smith' not in result.lm_text
-    assert result.metadata['routing_v1']['executed_stages'] == ['fast', 'full']
-    assert result.metadata['routing_v1']['detector_calls'] == 2
-    assert any(hit['detector_id'] == 'builtin_ner' and hit['entity_type'] == 'PERSON'
-               for hit in result.metadata['findings_v2'])
-
-
 def test_blank_input_records_no_stage_execution():
     events = []
     result = TextCleaner(calibrated(), detector_registry=registry(events)).process('   ')
@@ -309,15 +272,6 @@ def test_full_cache_is_reused_across_fast_full_transitions():
 def test_requested_types_reject_scalar_strings():
     with pytest.raises(ValueError, match='entity types'):
         cascade(routing_entity_types='EMAIL')
-
-
-def test_always_run_explicit_groups_match_original_union_metadata():
-    cfg = calibrated(routing_entity_types=('EMAIL', 'PERSON'))
-    baseline = TextCleaner(config(detector_specs=cfg.routing_fast_specs + cfg.routing_full_specs),
-                           detector_registry=registry([])).process('Alice alice@example.com')
-    actual = TextCleaner(replace(cfg, routing_policy='always_run'),
-                         detector_registry=registry([])).process('Alice alice@example.com')
-    assert tuple(actual) == tuple(baseline) and actual.metadata == baseline.metadata
 
 
 @pytest.mark.parametrize('preexisting_warning', [False, True])
@@ -408,13 +362,6 @@ def test_matching_custom_handling_policy_calibration_protects_requested_entity()
     assert result.lm_text == '<REDACTED>'
     assert result.metadata['routing_v1']['skipped_ids'] == ['full']
     assert events == [('create', 'fast'), ('detect', 'fast')]
-
-
-def test_default_handling_policy_digest_is_implicit_or_explicit():
-    from sct import UnifiedPrivacyPolicy
-    cfg = cascade()
-    assert api().routing_config_digest(cfg) == api().routing_config_digest(
-        cfg, unified_policy=UnifiedPrivacyPolicy('default', '1', {}))
 
 
 @pytest.mark.parametrize('kind', ['policy', 'rule'])

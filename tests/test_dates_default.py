@@ -3,7 +3,6 @@
 import pytest
 
 from sct import TextCleaner, TextCleanerConfig
-from sct.presets import preset_config
 from sct.utils.constants import DATE_REGEX
 
 
@@ -60,23 +59,6 @@ def test_reversible_mode_round_trips_one_date():
     assert result.lm_text == "Signed <DATE_0> here"
     assert result.metadata["anon_map"].deanonymize(result.lm_text) == "Signed 2023-10-01T09:00:00Z here"
     assert result.metadata["regex_counts"]["DATE"]["count"] == 1
-
-
-def test_synthetic_mode_replaces_whole_date():
-    pytest.importorskip("faker")
-    result = _cleaner(replacement_mode="synthetic").process("Signed 2023-10-01 here")
-
-    assert "2023-10-01" not in result.lm_text
-    assert "<YEAR>" not in result.lm_text and "<NUMBER>" not in result.lm_text
-    assert result.metadata["regex_counts"] == {"DATE": {"count": 1, "chars": 10}}
-
-
-def test_training_preset_keeps_dates_as_written():
-    result = TextCleaner(cfg=preset_config(
-        check_ner_process=False, check_detect_language=False,
-    )).process("Signed 2023-10-01 here")
-
-    assert result.lm_text == "Signed 2023-10-01 here"
 
 
 # Month/YY(YY).

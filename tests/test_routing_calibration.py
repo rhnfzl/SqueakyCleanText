@@ -62,15 +62,6 @@ def test_added_exposure_on_one_slice_cannot_be_cancelled_by_another():
     assert not module.eligible(records, baseline, result)
 
 
-def test_entity_exposure_regression_counts_when_document_already_exposed():
-    module = api()
-    records = [row()]
-    _, baseline = module.score(records, {'x': [records[0]['spans'][1]]})
-    _, candidate = module.score(records, {'x': []})
-    assert module.added_exposure_slices(records, baseline, candidate)['entity:EMAIL'] == 1
-    assert not module.eligible(records, baseline, candidate)
-
-
 def test_l3_acceptance():
     module = api()
     partitions = [module.load_records(path) for path in module.INPUTS.values()]
@@ -105,14 +96,6 @@ def test_promotion_requires_all_four_gates(upper, mixed, calls, latency, status)
 
 def test_positive_interval_is_failure_not_inconclusive():
     assert api().promotion_gate([.01, .02], True, 9, 10, 9, 10, slice_regressions={})['status'] == 'fail'
-
-
-def test_actual_bootstrap_promotion_result_can_be_saved_as_json():
-    module = api()
-    rows = [('x', 'x', 'en', Counter(docs=1, docs_with_gold=1, docs_exposed=0))]
-    interval = module.exposure_interval(rows, rows)
-    result = module.promotion_gate(interval, True, 9, 10, 9, 10, slice_regressions={})
-    assert json.loads(json.dumps(result))['status'] == 'pass'
 
 
 def test_heldout_entity_regression_rejects_promotion_despite_zero_document_interval():

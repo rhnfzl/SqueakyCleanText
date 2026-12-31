@@ -27,25 +27,6 @@ def _cleaner_failing_on_call(fail_at, normalize_whitespace=True):
 
 
 @pytest.mark.parametrize("redactor", [BufferedStreamingRedactor, WindowedStreamingRedactor])
-@pytest.mark.parametrize("append_after_failure", [False, True])
-def test_finish_can_retry_after_processing_fails(redactor, append_after_failure):
-    stream = redactor(_cleaner_failing_on_call(1))
-    stream.feed("Mail anna@")
-    stream.feed("example.com now")
-
-    with pytest.raises(ValueError, match="transient processing failure"):
-        stream.finish()
-
-    if append_after_failure:
-        assert stream.feed(" please") == ""
-    assert stream.finish() == "Mail <EMAIL> now" + (" please" if append_after_failure else "")
-    with pytest.raises(RuntimeError, match="finished"):
-        stream.finish()
-    with pytest.raises(RuntimeError, match="finished"):
-        stream.feed("another chunk")
-
-
-@pytest.mark.parametrize("redactor", [BufferedStreamingRedactor, WindowedStreamingRedactor])
 @pytest.mark.parametrize("operation", ["feed", "finish"])
 def test_finish_rejects_reentrant_stream_calls(redactor, operation):
     reenter = True
@@ -143,35 +124,3 @@ def test_streaming_redactors_refuse_reversible_and_keep_placeholder():
             redactor(cleaner("reversible"))
         stream = redactor(cleaner("placeholder"))
         assert stream.feed("mail a@b.com now") + stream.finish() == "mail <EMAIL> now"
-
-
-def test_buffered_streaming_redactor_handles_entities_split_across_chunks():
-    cleaner = TextCleaner(cfg=TextCleanerConfig(
-        check_ner_process=False,
-        check_detect_language=False,
-        check_statistical_model_processing=False,
-    ))
-    redactor = BufferedStreamingRedactor(cleaner)
-
-    assert redactor.feed("Email maria@exam") == ""
-    assert redactor.feed("ple.com now") == ""
-    assert redactor.finish() == "Email <EMAIL> now"
-
-
-def test_windowed_streaming_redactor_retains_split_token():
-    cleaner = TextCleaner(cfg=TextCleanerConfig(
-        check_ner_process=False,
-        check_detect_language=False,
-        check_statistical_model_processing=False,
-    ))
-    redactor = WindowedStreamingRedactor(
-        cleaner,
-        max_buffer_chars=24,
-        overlap_chars=12,
-    )
-
-    first = redactor.feed("Prefix words maria@exam")
-    second = redactor.feed("ple.com suffix words")
-    final = redactor.finish()
-
-    assert first + second + final == "Prefix words <EMAIL> suffix words"

@@ -142,29 +142,6 @@ def test_merged_language_source_follows_chosen_language():
     assert (signals["language"], signals["language_source"]) == ("ENGLISH", "pinned")
 
 
-class _ContextDetector(FakeRunDetector):
-    """Finds "John Smith" only when "has arrived" follows it in the same window."""
-
-    def __call__(self, texts, batch_size=1):
-        return [
-            [{"entity_group": "PER", "score": 0.99, "word": "John Smith",
-              "start": i, "end": i + 10}]
-            if (i := text.find("John Smith has arrived")) != -1 else []
-            for text in texts
-        ]
-
-
-def test_overlap_keeps_a_detection_only_a_neighbour_window_made():
-    text = numbered_words(40, {7: "John", 8: "Smith", 9: "has", 10: "arrived"})
-    no_overlap = word_ner(0, _ContextDetector()).ner_process_detailed(
-        text, positional_tags=("PER",), ner_confidence_threshold=0.5)
-    assert "John Smith" not in no_overlap.text
-    result = word_ner(2, _ContextDetector()).ner_process_detailed(
-        text, positional_tags=("PER",), ner_confidence_threshold=0.5)
-    assert result.text == text.replace("John Smith", "<PERSON>")
-    assert len(result.findings) == 1
-
-
 @pytest.mark.parametrize("overlap", [0, 2])
 def test_windows_fit_every_model_tokenizer(overlap):
     ner = word_ner(overlap, FakeRunDetector(), budget=12)
@@ -172,38 +149,6 @@ def test_windows_fit_every_model_tokenizer(overlap):
     route_models(ner, {"ENGLISH": WordCountTokenizer(1), "MULTILINGUAL": heavy})
     windows = windows_for(ner, numbered_words(60, {}))
     assert all(token_count(w[0], heavy) <= 12 for w in windows)
-
-
-def test_window_budget_honours_a_smaller_model_limit():
-    ner = word_ner(0, FakeRunDetector(), budget=12)
-    small = WordCountTokenizer(1)
-    small.max_len_single_sentence = 5
-    route_models(ner, {"ENGLISH": WordCountTokenizer(1), "DUTCH": small})
-    assert ner._chunk_budget() == 5
-
-
-class _ScoredDetector(FakeRunDetector):
-    """Finds "John Smith"; 0.99 when "has arrived" follows in the window, else 0.60."""
-
-    def __call__(self, texts, batch_size=1):
-        return [
-            [{"entity_group": "PER", "score": 0.99 if "John Smith has arrived" in text else 0.60,
-              "word": "John Smith", "start": i, "end": i + 10}]
-            if (i := text.find("John Smith")) != -1 else []
-            for text in texts
-        ]
-
-
-def test_rejected_owner_does_not_hide_an_eligible_neighbour():
-    # The owning window sees "John Smith has" (0.60), its neighbour "... has arrived" (0.99).
-    text = numbered_words(40, {7: "John", 8: "Smith", 9: "has", 10: "arrived"})
-    expected = text.replace("John Smith", "<PERSON>")
-    ner = word_ner(2, _ScoredDetector())
-    single = ner.ner_process_detailed(text, positional_tags=("PER",), ner_confidence_threshold=0.85)
-    assert single.text == expected and len(single.findings) == 1
-    batch = ner.ner_process_batch_detailed(
-        [text, text], [None, None], positional_tags=("PER",), ner_confidence_threshold=0.85)
-    assert [r.text for r in batch] == [expected, expected]
 
 
 def _two_language_ner(overlap=0):

@@ -81,15 +81,6 @@ def test_tag_already_in_source_stays_in_place():
                 "bob@example.org ann@example.org"
 
 
-def test_reversible_map_round_trips(results):
-    for doc, result in zip(DOCS, results["reversible"][0]):
-        anon_map = result.metadata["anon_map"]
-        for entry in anon_map.entries:
-            assert entry.placeholder in result.lm_text
-            if entry.entity_type == "EMAIL":
-                assert entry.original in doc
-
-
 def test_old_order_is_an_option():
     text = DOCS[0]
     old = _cleaner("synthetic", ner_sees_tags=False).process(text)

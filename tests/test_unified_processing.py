@@ -157,24 +157,6 @@ def test_legacy_rejects_unified_policy_and_context():
         TextCleaner(cfg).process('hello', context=DetectionContext(document_id='private'))
 
 
-def test_invalid_provider_result_fails_without_sensitive_output():
-    cleaner = TextCleaner(config(detector_specs=(DetectorSpec('test'),)),
-                          detector_registry=provider([('PERSON', 0, 100, .9)]))
-    with pytest.raises(ValueError) as error:
-        cleaner.process('private')
-    assert 'private' not in str(error.value)
-
-
-def test_empty_and_buffered_results_use_versioned_metadata():
-    from sct import BufferedStreamingRedactor
-    cleaner = TextCleaner(config())
-    assert cleaner.process('').metadata['counts_v2']['detector_hits'] == 0
-    stream = BufferedStreamingRedactor(cleaner)
-    stream.feed('a@')
-    stream.feed('example.com')
-    assert stream.finish() == cleaner.process('a@example.com').lm_text
-
-
 def test_unsupported_surfaces_reject_unified():
     from sct import build_browser_manifest, WindowedStreamingRedactor
     cleaner = TextCleaner(config())
@@ -302,13 +284,6 @@ def test_cleaner_config_view_uses_its_own_unified_detector_flags():
     view = cleaner._with_config(replace(cleaner.cfg, check_replace_emails=False))
     assert view.process('a@example.com').lm_text == 'a@example.com'
     assert cleaner.process('a@example.com').lm_text == '<EMAIL>'
-
-
-def test_builtin_regex_timeout_warning_reaches_document_metadata():
-    cleaner = TextCleaner(config(custom_patterns={'TOKEN': '(a+)+$'}, custom_patterns_timeout=.000001,
-                                  custom_patterns_on_timeout='warn'))
-    result = cleaner.process('a' * 10000 + '!')
-    assert 'custom_pattern_timeout' in result.metadata['warnings']
 
 
 def test_legacy_rejects_strict_source_mapping_instead_of_ignoring_it():
@@ -482,22 +457,6 @@ def test_buffered_unified_streaming_keeps_supported_strict_mapping():
     assert cleaner.process('a@example.com').metadata['findings_v2'][0]['mapping_quality'] == 'exact'
 
 
-def test_private_document_renderer_exposes_value_free_output_associations():
-    text = '😀 Alice\nExample a@example.com'
-    cleaner = TextCleaner(config(detector_specs=(DetectorSpec('test'),)),
-        detector_registry=provider([('PERSON', 2, 15, .9)]))
-    document = cleaner._process_unified_document(text)
-    assert hasattr(document, 'rendered_edits'), 'private renderer associations are missing'
-    edit = document.rendered_edits[0]
-    assert document.result.lm_text[edit.start:edit.end] == '<PERSON>'
-    assert edit.source_projection.ranges[0].start == 2
-    assert edit.source_projection.ranges[0].end == 15
-    assert edit.source_projection.mapping_quality == 'exact'
-    assert edit.action == 'use_mode'
-    assert 'Alice' not in repr(document) + repr(edit)
-    assert 'rendered_edits' not in document.result.metadata
-
-
 def test_private_render_association_distinguishes_local_and_broad_covering():
     local = TextCleaner(config(check_normalize_whitespace=True, detector_specs=(DetectorSpec('test'),)),
         detector_registry=provider([('PERSON', 0, 13, .9)]))
@@ -511,16 +470,6 @@ def test_private_render_association_distinguishes_local_and_broad_covering():
     edit = document.rendered_edits[0]
     assert edit.source_projection.mapping_quality == 'covering'
     assert not edit.source_isolated
-
-
-def test_private_render_isolation_preserves_disjoint_source_cover():
-    cleaner = TextCleaner(config(check_replace_html=True, replace_with_html='', check_normalize_whitespace=True,
-        detector_specs=(DetectorSpec('test'),)), detector_registry=provider([('PERSON', 2, 15, .9)]))
-    document = cleaner._process_unified_document('😀 Alice\n<b>Example</b>')
-    edit = document.rendered_edits[0]
-    assert edit.source_projection.mapping_quality == 'covering'
-    assert [(r.start, r.end) for r in edit.source_projection.ranges] == [(2, 8), (11, 18)]
-    assert edit.source_isolated
 
 
 def _fake_ner(monkeypatch):

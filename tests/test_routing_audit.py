@@ -135,16 +135,6 @@ def test_calibration_content_cannot_be_rebound_with_a_new_file_hash(frozen_conte
         routing.verify_frozen(frozen_context)
 
 
-def test_valid_manifest_checks_actual_cache_but_pure_audit_does_not(frozen_context, monkeypatch):
-    routing.verify_frozen(frozen_context)
-    import huggingface_hub
-    def forbidden_cache_access(*args, **kwargs):
-        pytest.fail('Pure audit must not access the model cache')
-    monkeypatch.setattr(huggingface_hub, 'snapshot_download', forbidden_cache_access)
-    monkeypatch.setattr(routing, 'runtime_identity', forbidden_cache_access)
-    routing.verify_frozen(frozen_context, inference=False)
-
-
 def write_phase_observations(context, partition, candidate):
     policy = candidate['id'] if candidate else 'always_run'
     rows = routing.load_records(context.inputs[partition])

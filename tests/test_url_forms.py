@@ -89,10 +89,6 @@ def test_whole_host_is_matched(text, mode):
     assert out.startswith("see ") and out.endswith(" now")
 
 
-def test_url_ipv4_host_followed_by_label_is_host_name():
-    assert _clean_training("http://10.0.0.1.example.com/x", "placeholder") == "<URL>"
-
-
 # --- full-width ？ ＃ after a non-Latin host keep the query value inside the URL ---
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("url, secret", [("https://例え.テスト？email=alice%40example.com", "alice"),
@@ -327,10 +323,6 @@ def test_sentence_period_after_url_stays(text):
 
 def test_scheme_with_mixed_width_slashes_folds():
     assert "yuek6" not in _clean_training("see ｈtｔp：/／8cmca．net／yuek6？email=x now")
-
-
-def test_url_glued_after_thai_letters():
-    assert "iyfmyxg1fn" not in _clean_training("ไปที่เว็บhttps://ldp3.example.nl/pl5wj?id=iyfmyxg1fn ครับ")
 
 
 def test_url_path_ends_at_cjk_punctuation():

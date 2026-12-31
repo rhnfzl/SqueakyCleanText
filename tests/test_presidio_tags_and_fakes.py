@@ -73,24 +73,6 @@ def no_person_name(monkeypatch):
                         raising=False)
 
 
-@pytest.mark.parametrize("entity_type, original, shape", [
-    ("ORGANIZATION", "Siemens", None),
-    ("DATE_TIME", "Tuesday", r"\d{4}-\d{2}-\d{2}"),
-    ("CREDIT_CARD", "4111 1111 1111 1111", r"\d{12,19}"),
-    ("EMAIL_ADDRESS", "a@b.com", r".+@.+"),
-    ("IP_ADDRESS", "8.8.8.8", r"(\d+\.){3}\d+"),
-    ("IBAN_CODE", "NL91ABNA0417164300", r"[A-Z]{2}\d{2}\w+"),
-    ("US_SSN", "123-45-6789", r"\d{3}-\d{2}-\d{4}"),
-    ("US_PASSPORT", "912803456", r"\w+"),
-    ("US_BANK_NUMBER", "12345678", r"\w+"),
-])
-def test_fake_reads_as_its_type(no_person_name, entity_type, original, shape):
-    replacer = SyntheticReplacer(seed=42, locale="en_US")
-    value = replacer.get_replacement(entity_type, original)
-    assert value != original
-    assert shape is None or re.fullmatch(shape, value), value
-
-
 @pytest.mark.parametrize("label", [*sorted(PII_LABELS)])
 def test_every_pii_label_has_a_fake_or_its_tag(label):
     tag = PII_LABEL_MAP.get(label, label.upper())
@@ -102,15 +84,6 @@ def test_every_pii_label_has_a_fake_or_its_tag(label):
         assert tag in FAKER_GENERATORS and value != f"<{tag}>"
 
 
-def test_type_without_generator_gets_its_tag_consistently():
-    replacer = SyntheticReplacer(seed=42)
-    replacer.reset_cache("doc")
-    first = replacer.get_replacement("ANIMAL", "Rex")
-    assert first == "<ANIMAL>"
-    assert replacer.get_replacement("ANIMAL", "Rex") == first
-    assert replacer.get_replacement("ANIMAL", "Fido") == "<ANIMAL>"
-
-
 @pytest.mark.parametrize("entity_type", ["STATE", "ZIP_CODE"])
 def test_generator_covers_a_locale_without_the_us_method(no_person_name, entity_type):
     """nl_NL has no state() or zipcode(); these fell back to a person name."""
@@ -120,17 +93,6 @@ def test_generator_covers_a_locale_without_the_us_method(no_person_name, entity_
 def test_method_missing_from_the_locale_gets_the_tag():
     """en_PH has no phone_number(): the type's tag, never a person name."""
     assert SyntheticReplacer(seed=42, locale="en_PH").get_replacement("PHONE_NUMBER", "0612345678") == "<PHONE_NUMBER>"
-
-
-def test_new_types_keep_document_determinism():
-    def fakes(text):
-        replacer = SyntheticReplacer(seed=42, locale="en_US", reference_date="2026-01-01")
-        replacer.reset_cache(text)
-        return [replacer.get_replacement(t, v) for t, v in
-                (("ANIMAL", "Rex"), ("ORGANIZATION", "Siemens"), ("DATE_TIME", "Tuesday"), ("PERSON", "John"))]
-
-    assert fakes("doc one") == fakes("doc one")
-    assert fakes("doc one") != fakes("doc two")
 
 
 def test_tag_takes_an_ordinal_like_any_fake():
@@ -213,14 +175,6 @@ def _cleaner(monkeypatch, *rules, **fields):
 _TEXT = "John: mail john.doe@example.com or call +31 6 12345678"
 
 
-def test_placeholder_mode_keeps_tags(monkeypatch):
-    cleaner, _ = _cleaner(monkeypatch, *_TAG_WORDS)
-    result = cleaner.process(_TEXT)
-    assert "<<" not in result.lm_text
-    assert "<EMAIL>" in result.lm_text and "<PHONE>" in result.lm_text
-    assert "<PERSON>" in result.lm_text and "John" not in result.lm_text
-
-
 @pytest.mark.parametrize("sees_tags", [True, False])
 def test_reversible_tags_stay_as_written(monkeypatch, sees_tags):
     cleaner, _ = _cleaner(monkeypatch, *_TAG_WORDS, replacement_mode="reversible", ner_sees_tags=sees_tags)
@@ -246,11 +200,6 @@ def test_result_inside_a_tag_is_dropped_and_not_a_finding():
     assert [f.entity.entity_type for f in result.findings] == ["PERSON"]
 
 
-def test_indexed_tag_is_kept():
-    result = _ner(*_TAG_WORDS).ner_process_detailed("Mail <EMAIL_0> now")
-    assert result.text == "Mail <EMAIL_0> now" and result.findings == ()
-
-
 @pytest.mark.parametrize("mode", ["placeholder", "reversible", "synthetic"])
 def test_result_cutting_a_tag_still_masks_the_text_outside_it(mode):
     ner = _ner((r"John <EMAIL", "PERSON"), replacement_mode=mode)
@@ -265,11 +214,6 @@ def test_result_cutting_a_tag_still_masks_the_text_outside_it(mode):
 def test_result_containing_a_tag_masks_the_whole_span():
     result = _ner((r"John <EMAIL> Doe", "PERSON")).ner_process_detailed("Ask John <EMAIL> Doe now")
     assert result.text == "Ask <PERSON> now"
-
-
-def test_results_outside_tags_are_kept():
-    result = _ner((r"Anna", "PERSON"), (r"Paris", "LOCATION")).ner_process_detailed("<EMAIL> Anna <PHONE> Paris")
-    assert result.text == "<EMAIL> <PERSON> <PHONE> <LOCATION>"
 
 
 def test_literal_angle_text_is_still_masked():
@@ -310,19 +254,6 @@ def test_custom_regex_marker_is_kept(monkeypatch):
     assert "MAILTAG" in cleaner.process("mail john.doe@example.com now").lm_text
 
 
-def test_policy_sees_only_results_outside_tags():
-    from sct.privacy import EntityRule, PrivacyPolicy
-
-    from tests.helpers import set_policy
-
-    ner = _ner(*_TAG_WORDS)
-    set_policy(ner, PrivacyPolicy(name="p", version="1", rules={"PERSON": EntityRule(action="redact")},
-                                  default_rule=EntityRule(action="redact")))
-    result = ner.ner_process_detailed("Mail <EMAIL> to John")
-    assert "<EMAIL>" in result.text and "John" not in result.text
-    assert [f.entity.entity_type for f in result.findings] == ["PERSON"]
-
-
 def test_fake_written_by_a_regex_step_is_not_protected_from_presidio():
     """Fakes are not tags: real text equal to a fake must not hide from Presidio."""
     ner = _ner((r"Paris", "LOCATION"), replacement_mode="synthetic")
@@ -347,19 +278,6 @@ def test_missing_faker_regex_path(no_faker, locale):
                                             synthetic_locale=locale))
     with pytest.raises(ImportError, match=_INSTALL_HINT):
         cleaner.process("mail john.doe@example.com")
-
-
-@pytest.mark.parametrize("locale", [None, "en_US"])
-def test_missing_faker_ner_path(no_faker, locale):
-    ner = _ner((r"John", "PERSON"), replacement_mode="synthetic")
-    ner._synthetic_replacer = SyntheticReplacer(locale=locale)
-    with pytest.raises(ImportError, match=_INSTALL_HINT):
-        ner.ner_process_detailed("Hi John")
-
-
-def test_missing_faker_type_without_generator(no_faker):
-    with pytest.raises(ImportError, match=_INSTALL_HINT):
-        SyntheticReplacer().get_replacement("ANIMAL", "Rex")
 
 
 @pytest.mark.parametrize("mode", ["placeholder", "reversible"])

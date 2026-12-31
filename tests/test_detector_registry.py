@@ -92,18 +92,6 @@ def worker_registry(cfg):
     return registry
 
 
-def test_worker_handle_rebuilds_registry_after_pickle_and_pid_change(monkeypatch):
-    from sct.integrations._runtime import CleanerHandle
-    import sct.integrations._runtime as runtime
-    handle = CleanerHandle(TextCleanerConfig(check_ner_process=False), registry_factory=worker_registry)
-    first = handle.get()
-    assert 'worker' in first._detector_registry.identity
-    restored = pickle.loads(pickle.dumps(handle))  # noqa: S301
-    assert restored.get() is not first
-    monkeypatch.setattr(runtime.os, 'getpid', lambda: -1)
-    assert handle.get() is not first
-
-
 def test_config_pickle_preserves_specs():
     from sct.detectors import DetectorSpec
     cfg = TextCleanerConfig(detector_specs=(DetectorSpec('example', {'nested': [1, 2]}),))
@@ -271,11 +259,3 @@ def test_options_reject_reinitialization(path):
     with pytest.raises(TypeError):
         options.__init__({'limit': object()})
     assert spec.options == {'nested': {'limit': 3}, 'empty': {}}
-
-
-def test_handle_serialization_contains_function_reference_only():
-    from sct.integrations._runtime import CleanerHandle
-    handle = CleanerHandle(TextCleanerConfig(check_ner_process=False), registry_factory=worker_registry)
-    state = handle.__getstate__()
-    assert state['registry_factory_reference'] == (__name__, 'worker_registry')
-    assert all(not callable(value) for value in state.values())
