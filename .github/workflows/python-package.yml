@@ -72,10 +72,8 @@ jobs:
     - uses: astral-sh/setup-uv@v6
       with:
         version: "0.10.9"
-        cache-dependency-glob: uv.lock
-        cache-suffix: core-tests
-        # Keep downloaded wheels, including the large Lingua wheel.
-        prune-cache: false
+        # Restoring 228 MB of wheels takes longer than downloading them from PyPI, and saving them adds 4 s.
+        enable-cache: false
 
     - name: Restore the pinned test NER model
       id: test-model
