@@ -170,72 +170,6 @@ jobs:
       !cancelled() && (github.event_name != 'pull_request' ||
         (needs.changes.result == 'success' && needs.changes.outputs.docs-only == 'false'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.12", "3.13", "3.14"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.10.9"
-      - run: uv sync --locked --extra dev --extra test --extra corpus --extra token-store
-      # The sync above fills the uv cache, so the other installs below take about a second each.
-      - name: Exercise the light profiles side by side
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          PYTHON: ${{ matrix.python }}
-          HF_HUB_OFFLINE: "1"
-        run: |
-          shared=(tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py)
-          exercise() {
-            if [ "$1" = combined ]; then
-              OMP_NUM_THREADS=2 .venv/bin/python -m pytest tests/test_improvements_end_to_end.py -v
-              return
-            fi
-            # Each profile has its own environment, so a failed sync cannot run tests on another profile.
-            export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/$1"
-            uv sync --locked --extra dev --extra test --extra "$1"
-            bin="$UV_PROJECT_ENVIRONMENT/bin"
-            case "$1" in
-              chunking)
-                env -u HF_HUB_OFFLINE "$bin/pytest" tests/test_chunking_router.py -v -rs ;;
-              corpus)
-                SCT_OPTIONAL_PROFILE=corpus "$bin/python" -m pytest "${shared[@]}" -v -s
-                "$bin/python" -m pytest tests/test_corpus_*.py -v ;;
-              secrets)
-                export SCT_OPTIONAL_PROFILE=secrets
-                "$bin/python" -m pytest "${shared[@]}" -v -s
-                "$bin/python" -m pytest tests/test_secret_detector.py -v ;;
-              token-store)
-                export SCT_OPTIONAL_PROFILE=token-store
-                "$bin/python" -m pytest "${shared[@]}" -v -s
-                "$bin/python" -m pytest tests/test_sqlite_token_store.py tests/test_token_store_operations.py -v ;;
-            esac
-          }
-
-          profiles=(combined secrets token-store corpus)
-          if [ "$PYTHON" = 3.13 ]; then profiles+=(chunking); fi
-          pids=()
-          for profile in "${profiles[@]}"; do
-            { exercise "$profile" 2>&1 | sed -u "s/^/[$profile] /"; } &
-            pids+=("$!")
-          done
-          failed=0
-          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-          exit "$failed"
-
-  quality-export:
-    needs: changes
-    if: |
-      !cancelled() && (github.event_name != 'pull_request' ||
-        (needs.changes.result == 'success' && needs.changes.outputs.docs-only == 'false'))
-    runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -249,7 +183,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.10.9"
-      - run: uv sync --locked --extra dev --extra test --extra torch --extra quantize
+      - run: uv sync --locked --extra dev --extra test --extra corpus --extra token-store
       - name: Restore the pinned quality models
         id: quality-models
         uses: actions/cache/restore@v4
@@ -295,14 +229,56 @@ jobs:
             ~/.cache/huggingface/hub/models--epfml--FineWeb2-HQ-Plus-Classifier
             ~/.cache/huggingface/hub/models--FacebookAI--xlm-roberta-base
           key: ${{ steps.quality-models.outputs.cache-primary-key }}
-      - name: Exercise trained offline export and Torch ONNX parity
+      # The sync above fills the uv cache, so the light installs below take about a second each.
+      - name: Exercise the profiles side by side
+        if: ${{ !cancelled() }}
+        shell: bash
         env:
-          SCT_QUALITY_EXPORT_ARTIFACTS: quality-artifacts.json
+          PYTHON: ${{ matrix.python }}
           HF_HUB_OFFLINE: "1"
-          TRANSFORMERS_OFFLINE: "1"
-          OMP_NUM_THREADS: "2"
-          MKL_NUM_THREADS: "2"
-        run: .venv/bin/python -m pytest tests/test_quality_export.py -v -s
+        run: |
+          shared=(tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py)
+          exercise() {
+            if [ "$1" = combined ]; then
+              OMP_NUM_THREADS=2 .venv/bin/python -m pytest tests/test_improvements_end_to_end.py -v
+              return
+            fi
+            # Each profile has its own environment, so a failed sync cannot run tests on another profile.
+            export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/$1"
+            extras=(--extra "$1")
+            if [ "$1" = quality-export ]; then extras=(--extra torch --extra quantize); fi
+            uv sync --locked --extra dev --extra test "${extras[@]}"
+            bin="$UV_PROJECT_ENVIRONMENT/bin"
+            case "$1" in
+              chunking)
+                env -u HF_HUB_OFFLINE "$bin/pytest" tests/test_chunking_router.py -v -rs ;;
+              corpus)
+                SCT_OPTIONAL_PROFILE=corpus "$bin/python" -m pytest "${shared[@]}" -v -s
+                "$bin/python" -m pytest tests/test_corpus_*.py -v ;;
+              quality-export)
+                SCT_QUALITY_EXPORT_ARTIFACTS=quality-artifacts.json TRANSFORMERS_OFFLINE=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+                  "$bin/python" -m pytest tests/test_quality_export.py -v -s ;;
+              secrets)
+                export SCT_OPTIONAL_PROFILE=secrets
+                "$bin/python" -m pytest "${shared[@]}" -v -s
+                "$bin/python" -m pytest tests/test_secret_detector.py -v ;;
+              token-store)
+                export SCT_OPTIONAL_PROFILE=token-store
+                "$bin/python" -m pytest "${shared[@]}" -v -s
+                "$bin/python" -m pytest tests/test_sqlite_token_store.py tests/test_token_store_operations.py -v ;;
+            esac
+          }
+
+          profiles=(combined secrets token-store corpus quality-export)
+          if [ "$PYTHON" = 3.13 ]; then profiles+=(chunking); fi
+          pids=()
+          for profile in "${profiles[@]}"; do
+            { exercise "$profile" 2>&1 | sed -u "s/^/[$profile] /"; } &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          exit "$failed"
 
   pinned-model-baseline:
     if: github.event_name == 'workflow_dispatch' && inputs.pinned_model_baseline
@@ -329,7 +305,7 @@ jobs:
     if: always() && github.event_name == 'pull_request'
     permissions:
       actions: read
-    needs: [changes, backend, provider-profile, combined-acceptance, quality-export]
+    needs: [changes, backend, provider-profile, combined-acceptance]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required optional jobs
@@ -340,7 +316,6 @@ jobs:
           BACKEND: ${{ needs.backend.result }}
           PROFILES: ${{ needs.provider-profile.result }}
           ACCEPTANCE: ${{ needs.combined-acceptance.result }}
-          EXPORT: ${{ needs.quality-export.result }}
         run: |
           test "$CHANGES" = success
           case "$DOCS_ONLY" in
@@ -348,7 +323,7 @@ jobs:
             false) expected=success ;;
             *) exit 1 ;;
           esac
-          for result in "$BACKEND" "$PROFILES" "$ACCEPTANCE" "$EXPORT"; do
+          for result in "$BACKEND" "$PROFILES" "$ACCEPTANCE"; do
             test "$result" = "$expected"
           done
 
