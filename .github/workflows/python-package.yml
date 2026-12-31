@@ -51,15 +51,21 @@ jobs:
     - name: Type-check sct with mypy
       run: uvx mypy==2.4.1 --python-executable .venv/bin/python
 
-  build:
-    name: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'Seed default-branch test caches' || format('build ({0})', matrix.python-version) }}
+  # Two jobs per Python version share the core tests. The required one, build, runs its half, then takes the
+  # coverage of the other half, so it passes only when both did. A separate closing job would queue again.
+  core-tests:
+    name: ${{ github.event_name == 'push' && github.ref_name == 'main' && 'Seed default-branch test caches' || format(matrix.half == 'build' && 'build ({0})' || 'core tests ({0})', matrix.python-version) }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     # Longer than a slow run plus the 1200 s pytest timeout, so a hung test reports its traceback first.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         python-version: ${{ fromJSON(github.event_name == 'push' && github.ref_name == 'main' && '["3.12"]' || '["3.12", "3.13", "3.14"]') }}
+        half: ${{ fromJSON(github.event_name == 'push' && github.ref_name == 'main' && '["build"]' || '["build", "listed"]') }}
 
     steps:
     - uses: actions/checkout@v4
@@ -100,7 +106,7 @@ jobs:
         "
 
     - name: Save the pinned test NER model
-      if: matrix.python-version == '3.12' && steps.test-model.outputs.cache-hit != 'true'
+      if: matrix.python-version == '3.12' && matrix.half == 'build' && steps.test-model.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ~/.cache/huggingface/hub/models--protectai--bert-base-NER-onnx
@@ -108,7 +114,7 @@ jobs:
 
     - name: Identify the PR checkout before tests run
       id: tested-tree
-      if: github.event_name == 'pull_request' && github.base_ref == 'main' && matrix.python-version == '3.12'
+      if: github.event_name == 'pull_request' && github.base_ref == 'main' && matrix.python-version == '3.12' && matrix.half == 'build'
       run: |
         tree=$(git rev-parse 'HEAD^{tree}')
         echo "sha=$tree" >> "$GITHUB_OUTPUT"
@@ -118,15 +124,60 @@ jobs:
       env:
         # Python 3.14 already defaults to this line coverage engine.
         COVERAGE_CORE: sysmon
+        HALF: ${{ matrix.half }}
+        # About half of the test time, longest first. The build job runs every file not named here, so new files always run.
+        LISTED: >-
+          tests/test_fuzz_styled_pii.py
+          tests/test_batching.py
+          tests/test_routing_audit.py
+          tests/test_sct.py
+          tests/test_benchmarks_compare.py
+          tests/test_number_identifiers.py
+          tests/test_ner_sees_tags.py
+          tests/test_token_store_operations.py
+          tests/test_user_terms.py
       run: |
+        files=$LISTED
+        if [ "$HALF" = build ]; then files="tests/ ${LISTED//tests\//--ignore=tests/}"; fi
         # loadfile keeps each file on one worker, so module fixtures are built once. The default reorder
         # starts the files with the largest models together, which needs more of the runner's 16 GB.
-        .venv/bin/pytest tests/ -n 4 --dist loadfile --no-loadscope-reorder --max-worker-restart=0 \
-          --cov=sct --cov-report=xml --cov-fail-under=85 -v -rs --durations=20
+        # shellcheck disable=SC2086 # one argument per file
+        .venv/bin/pytest $files -n 4 --dist loadfile --no-loadscope-reorder --max-worker-restart=0 \
+          --cov=sct --cov-report= -v -rs --durations=20
+
+    - name: Hand the coverage to the build job
+      if: matrix.half == 'listed'
+      uses: actions/upload-artifact@v4
+      with:
+        name: core-tests-${{ matrix.python-version }}
+        path: .coverage
+        include-hidden-files: true
+        if-no-files-found: error
+        overwrite: true  # a re-run replaces the earlier attempt
+
+    # The other job uploads its coverage only after its tests passed, and all jobs of a run test the same commit.
+    - name: Require the other half and 85% coverage over both
+      if: matrix.half == 'build' && (github.event_name != 'push' || github.ref_name != 'main')
+      timeout-minutes: 25
+      env:
+        GH_TOKEN: ${{ github.token }}
+        OTHER: core tests (${{ matrix.python-version }})
+        ARTIFACT: core-tests-${{ matrix.python-version }}
+      run: |
+        until gh run download "$GITHUB_RUN_ID" --name "$ARTIFACT" --dir other-half 2> /dev/null; do
+          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq ".jobs[] | select(.name == \"$OTHER\") | .conclusion // \"running\"" || echo unknown)
+          case "$result" in
+            failure|cancelled|timed_out|skipped) echo "$OTHER: $result"; exit 1 ;;
+          esac
+          sleep 5
+        done
+        .venv/bin/coverage combine --append other-half/.coverage
+        .venv/bin/coverage report --fail-under=85
 
     # A later release can read this successful step through the Actions API.
     - name: Tested PR ${{ github.event.pull_request.number }} tree ${{ steps.tested-tree.outputs.sha }}
-      if: github.event_name == 'pull_request' && github.base_ref == 'main' && matrix.python-version == '3.12'
+      if: github.event_name == 'pull_request' && github.base_ref == 'main' && matrix.python-version == '3.12' && matrix.half == 'build'
       run: |
         test -n "$TESTED_TREE"
         git diff --quiet HEAD --
