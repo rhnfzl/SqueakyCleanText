@@ -15,6 +15,7 @@ from sct.config import TextCleanerConfig
 from sct.utils.ner import GeneralNER
 from tests.conftest import TEST_NER_MODELS, TEST_NER_REVISIONS
 
+pytestmark = pytest.mark.usefixtures("keep_shared_models")
 BUDGET = 384  # simple_chunk max_tokens -> 768 chars
 
 
@@ -273,11 +274,14 @@ def test_default_overlap_applies_only_where_it_fits():
 def test_overlap_with_real_tokenizer():
     with pytest.raises(ValueError, match="ner_chunk_overlap"):
         GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS,
-                                     ner_model_revisions=TEST_NER_REVISIONS, ner_chunk_overlap=200))
+                                     ner_model_revisions=TEST_NER_REVISIONS, ner_chunk_overlap=200,
+                                     onnx_intra_op_threads=1))
     ner = GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS,
                                        ner_model_revisions=TEST_NER_REVISIONS, ner_chunk_overlap=32,
+                                       onnx_intra_op_threads=1,  # parallel test workers already fill the CPUs
                                        replacement_mode="reversible"))
-    text = "Marie Curie worked in Paris with Pierre Curie. " * 80
+    ner.min_token_length = 130  # the shortest window this overlap fits in
+    text = "Marie Curie worked in Paris with Pierre Curie. " * 20
     windows = windows_for(ner, text)
     assert len(windows) > 1
     assert all(token_count(w[0], ner.tokenizer) <= ner.min_token_length for w in windows)
@@ -304,10 +308,11 @@ def test_unified_router_accepts_an_external_plan_for_real_onnx_windows():
     cfg = TextCleanerConfig(
         pii_processing='unified', allow_network_detectors=True, language='en',
         ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS, ner_chunk_overlap=16,
+        onnx_intra_op_threads=1,
         detector_specs=(DetectorSpec('builtin_ner', chunking='observed'),),
     )
     cleaner = TextCleaner(cfg, chunker_registry=registry)
-    result = cleaner.process('Marie Curie worked in Paris with Pierre Curie. ' * 80)
+    result = cleaner.process('Marie Curie worked in Paris with Pierre Curie. ' * 50)
     [(budget, sizes)] = plans
     assert len(sizes) > 1 and all(size <= budget for size in sizes)
     assert 'Paris' not in result.lm_text

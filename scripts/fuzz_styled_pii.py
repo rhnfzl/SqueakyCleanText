@@ -940,17 +940,23 @@ def _false_positive(run, context_doc):
                     signature=f"false_positive|{run.preset}|{'+'.join(run.case['scripts'])}{run.suffix}")]
 
 
+_SMALL_RUNS: dict[str, list[float]] = defaultdict(list)  # preset -> CPU time of every small run in _slow
+
+
 def _slow(run):
     """A long run of styled punctuation after a letter, with no letter or digit after it, stays linear."""
     rng = random.Random(f"{run.case['seed']}-slow-{run.preset}")  # noqa: S311
     left = rng.choice("aZ7" + "".join(word[-1] for word in run.doc.split()))
     chars = rng.choices(STYLED_PUNCT + list("@.-_+:/?=&#%~"), k=8000)
     small = large = float("inf")
-    for _ in range(2):  # noise only adds time: a first run within the limit is enough, best of two before a report
+    for _ in range(3):  # noise only adds time: a first run within the limit is enough, best of three before a report
         large = min(large, _seconds(run.placeholder, left + "".join(chars) + " "))
-        if large <= 0.05:
-            return []  # within the limit whatever the small one takes
+        known = _SMALL_RUNS[run.preset]
+        # Three known small runs: one alone can be too slow by noise, and would then hide every slow case after it.
+        if large <= (8 * min(known) if len(known) >= 3 else 0) + 0.05:
+            return []
         small = min(small, _seconds(run.placeholder, left + "".join(chars[:2000]) + " "))
+        known.append(small)
         if large <= 8 * small + 0.05:
             return []
     return [_record(run, left + "".join(chars) + " ", "slow", "placeholder",

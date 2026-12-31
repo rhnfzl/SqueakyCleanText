@@ -8,6 +8,7 @@ from sct import TextCleaner, TextCleanerConfig, process_json
 from sct.signals import PUBLIC_VIEW_KEYS, WARNING_CODES
 from tests.conftest import TEST_NER_MODELS, TEST_NER_REVISIONS
 
+pytestmark = pytest.mark.usefixtures("keep_shared_models")
 NO_NER = TextCleanerConfig(check_ner_process=False)
 TEXT = "John Smith wrote to john.smith@example.com from 203.0.113.9, call 415-555-0134."
 RAW = ("John", "Smith", "john.smith@example.com", "203.0.113.9", "415-555-0134")

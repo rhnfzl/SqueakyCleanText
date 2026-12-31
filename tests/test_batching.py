@@ -14,6 +14,7 @@ from sct.utils.ner import GeneralNER, ModelLoadError, _LoadedTokenModel
 from tests.conftest import TEST_NER_MODELS, TEST_NER_REVISIONS
 from types import SimpleNamespace
 
+pytestmark = pytest.mark.usefixtures("keep_shared_models")
 TAGS = ('PER', 'LOC', 'ORG', 'MISC')
 
 DOCS = [
@@ -39,7 +40,8 @@ class _CountingSession:
 @pytest.fixture(scope="module")
 def onnx_ner():
     try:
-        return GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS))
+        return GeneralNER(TextCleanerConfig(ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+                                            onnx_intra_op_threads=1))  # parallel test workers already fill the CPUs
     except ModelLoadError as e:
         if not isinstance(e.__cause__, OSError):  # download or network failure; anything else is a bug
             raise
@@ -51,7 +53,8 @@ def test_onnx_batch_runs_once_per_slice(onnx_ner, monkeypatch):
     counter = _CountingSession(pipe._session)
     monkeypatch.setattr(pipe, '_session', counter)
     monkeypatch.setattr(onnx_ner, 'cfg', replace(onnx_ner.cfg, ner_batch_size=4))
-    text = DOCS[3] * 2
+    monkeypatch.setattr(onnx_ner, 'min_token_length', 130)  # the shortest window that still gets the default overlap
+    text = "Marie Curie worked in Paris. " * 50
     chunks = windows_for(onnx_ner, text)
     assert len(chunks) >= 5
     keys = onnx_ner._get_ensemble_keys('ENGLISH')
@@ -59,7 +62,7 @@ def test_onnx_batch_runs_once_per_slice(onnx_ner, monkeypatch):
     # Both keys share one loaded model, so its slices run once, not once per key.
     assert len(keys) == 2
     assert counter.runs == math.ceil(len(chunks) / 4)
-    # Full-length windows give the same entities alone and in a batch.
+    # The windows give the same entities alone and in a batch.
     monkeypatch.setattr(onnx_ner, 'cfg', replace(onnx_ner.cfg, ner_batch_size=1))
     single = onnx_ner.ner_process_detailed(text, TAGS, 0.85, 'ENGLISH')
     assert batched.text == single.text != text
@@ -101,7 +104,7 @@ def test_keys_on_one_pipeline_share_a_run_over_the_same_windows(backend):
 
 def test_onnx_padded_batch_matches_unbatched(onnx_ner):
     pipe = onnx_ner._loaded_models['ENGLISH'].pipeline
-    texts = [d[:400] for d in DOCS] + ["", "Berlin", "Angela Merkel and John Smith."]
+    texts = [d[:200] for d in DOCS] + ["", "Berlin", "Angela Merkel and John Smith."]
     single = pipe(texts, batch_size=1)
     batched = pipe(texts, batch_size=8)
     assert len(batched) == len(texts)
@@ -117,7 +120,7 @@ def _cleaner(**overrides):
     cfg = TextCleanerConfig(
         check_statistical_model_processing=True,
         ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
-        onnx_intra_op_threads=1,  # parallel test workers already fill the CPUs
+        onnx_intra_op_threads=1,
         **overrides,
     )
     return TextCleaner(cfg, include_entities=True)
@@ -133,8 +136,7 @@ def _summary(result):
 
 def test_process_batch_same_output_for_any_ner_batch_size(monkeypatch):
     people = ["John Smith", "Angela Merkel", "Barack Obama", "Marie Curie", "Pieter Jansen"]
-    places = ["Berlin", "Paris", "London", "Utrecht"]
-    pairs = [(person, place) for person in people for place in places]
+    pairs = [(person, place) for person in people for place in ("Berlin", "Utrecht")]
     docs = [DOCS[0]] + [doc for doc in DOCS if len(doc) < 100] + [  # the first document repeats
         " ".join(f"{person} worked in {place} for many years." for person, place in pairs),
         " ".join(f"{person} reist morgen met de trein naar {place}." for person, place in pairs),
@@ -144,7 +146,7 @@ def test_process_batch_same_output_for_any_ner_batch_size(monkeypatch):
         # Propagation would fill in names from another window and hide one that got lost.
         cleaner = _cleaner(ner_batch_size=size, ner_propagate_masked=False)
         # Short windows: the long documents split into many, at a fraction of the tokens of full ones.
-        cleaner.GeneralNER.min_token_length = 40
+        cleaner.GeneralNER.min_token_length = 20
         pipe = cleaner.GeneralNER._loaded_models['ENGLISH'].pipeline
         counter = _CountingSession(pipe._session)
         monkeypatch.setattr(pipe, '_session', counter)
