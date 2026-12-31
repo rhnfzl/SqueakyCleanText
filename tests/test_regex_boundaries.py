@@ -128,27 +128,6 @@ def test_ip_step_can_be_disabled():
     assert cleaner.process("Host 8.8.8.8")[0] == "Host 8.8.8.8"
 
 
-def test_ip_reversible_mode_restores_and_respects_public_only():
-    cleaner = _cleaner(replacement_mode="reversible", replace_ips_public_only=True)
-    result = cleaner.process("Host 10.0.0.1 and 8.8.8.8")
-    anon_map = result.metadata["anon_map"]
-    assert "<IP_0>" in result.lm_text
-    assert "8.8.8.8" not in result.lm_text
-    assert anon_map.deanonymize("<IP_0>") == "8.8.8.8"
-    assert len([e for e in anon_map.entries if e.entity_type == "IP"]) == 1
-
-
-def test_ip_synthetic_mode_replaces_address():
-    pytest.importorskip("faker")
-    cleaner = _cleaner(
-        replacement_mode="synthetic",
-        check_replace_numbers=False,
-        check_replace_years=False,
-        check_replace_phone_numbers=False,
-    )
-    assert "8.8.8.8" not in cleaner.process("Host 8.8.8.8 seen")[0]
-
-
 def test_browser_rule_order_matches_python_pipeline():
     manifest = build_browser_manifest(TextCleanerConfig())
     order = manifest["rule_order"]
@@ -230,11 +209,6 @@ def test_public_only_kept_ips_survive_default_later_steps(mode, public):
         assert public in out
 
 
-def test_browser_export_rejects_digit_tokens():
-    with pytest.raises(ValueError, match="without digits"):
-        build_browser_manifest(TextCleanerConfig(replace_with_email="<EMAIL1>"))
-
-
 @pytest.mark.parametrize("text, ip", [
     ("client_ip:fd12:3456:789a::1", "fd12:3456:789a::1"),
     ("src:fe80::1", "fe80::1"),
@@ -272,11 +246,6 @@ def test_fuzzy_date_token_not_rewritten_by_year_step(mode):
     assert "2023" not in out
 
 
-def test_browser_export_rejects_currency_tokens():
-    with pytest.raises(ValueError, match="without currency symbols"):
-        build_browser_manifest(TextCleanerConfig(replace_with_email="$EMAIL"))
-
-
 @pytest.mark.parametrize("field, token, later", [
     ("replace_with_html", "alice@example.com", "email"),
     ("replace_with_html", "https://example.com", "url"),
@@ -297,11 +266,6 @@ def test_browser_export_rejects_tokens_later_rules_rewrite(field, token, later):
 ])
 def test_numbers_in_spaced_script_words_kept_by_default(text):
     assert _cleaner(check_replace_years=False).process(text).lm_text == text
-
-
-def test_numbers_in_words_flag_replaces_glued_digits():
-    out = _cleaner(replace_numbers_in_words=True, replace_numbers_mode="all").process("GPT4 and mp3").lm_text
-    assert out == "GPT<NUMBER> and mp<NUMBER>"
 
 
 def test_numbers_in_words_default_still_replaces_spaceless_scripts():

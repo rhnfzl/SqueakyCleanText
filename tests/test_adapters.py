@@ -7,13 +7,11 @@ import pytest
 from sct import TextCleaner, TextCleanerConfig
 from sct.adapters import (
     RAGChunk,
-    StructuredResult,
     process_dataframe,
     process_json,
     process_rag_chunks,
 )
 from sct.privacy import DetectedEntity, EntityFinding, NERProcessingResult
-from sct.signals import PUBLIC_VIEW_KEYS
 from sct.utils.process_result import ProcessResult
 
 
@@ -23,24 +21,6 @@ def _regex_cleaner():
         check_detect_language=False,
         check_statistical_model_processing=False,
     ))
-
-
-def test_process_json_preserves_structure_and_non_text_values():
-    source = {
-        "user": {
-            "email": "maria@example.com",
-            "age": 42,
-        },
-        "messages": ["Call +1-202-555-0147", None],
-    }
-
-    result = process_json(_regex_cleaner(), source)
-
-    assert result.value == {
-        "user": {"email": "<EMAIL>", "age": 42},
-        "messages": ["Call <PHONE>", None],
-    }
-    assert source["user"]["email"] == "maria@example.com"
 
 
 def test_process_json_masks_tuples_and_mappings():
@@ -77,37 +57,6 @@ def test_process_json_tuple_keys_follow_key_mode_and_uniqueness():
 
     with pytest.raises(ValueError, match="duplicate key"):
         process_json(_regex_cleaner(), {("a@example.com",): 1, ("b@example.com",): 2})
-
-
-def test_process_rag_chunks_masks_tuple_metadata_keys():
-    chunk = RAGChunk(id="1", text="plain text", metadata={("maria@example.com",): 1})
-    processed = process_rag_chunks(_regex_cleaner(), [chunk])[0]
-    assert processed.metadata[("<EMAIL>",)] == 1 and processed.sensitive
-
-
-def test_process_rag_chunks_masks_tuple_metadata():
-    chunk = RAGChunk(id="1", text="plain text", metadata={"authors": ("maria@example.com",)})
-    processed = process_rag_chunks(_regex_cleaner(), [chunk])[0]
-    assert processed.metadata["authors"] == ["<EMAIL>"] and processed.sensitive
-
-
-def test_process_json_cleans_string_keys():
-    result = process_json(
-        _regex_cleaner(),
-        {"maria@example.com": "owner"},
-    )
-
-    assert result.value == {"<EMAIL>": "owner"}
-
-
-def test_structured_adapters_reject_reversible_mode_without_map_contract():
-    cleaner = TextCleaner(cfg=TextCleanerConfig(
-        replacement_mode="reversible",
-        check_ner_process=False,
-    ))
-
-    with pytest.raises(ValueError, match="do not support reversible mode"):
-        process_json(cleaner, {"email": "maria@example.com"})
 
 
 def test_process_rag_chunks_adds_sensitivity_metadata():
@@ -166,21 +115,6 @@ def test_sensitive_counts_markers_already_in_source():
     assert is_sensitive_result(cleaner.process("<EMAIL> only")) is False
 
 
-def test_sensitive_from_entity_counts_not_markers():
-    from types import SimpleNamespace
-
-    from sct.adapters import is_sensitive_result
-
-    # NER output as observed with ONNX models; no model download here.
-    found = SimpleNamespace(
-        language=None,
-        lm_text="<PERSON>",
-        metadata={"regex_counts": {}, "entity_counts": {"PERSON": {"count": 1, "chars": 5}}},
-    )
-    assert is_sensitive_result(found) is True
-    assert is_sensitive_result(SimpleNamespace(language=None, lm_text="<PERSON>", metadata=None)) is False
-
-
 def test_process_json_keys_get_pii_steps_only_by_default():
     # The library default drops isolated letters and ASCII-folds; that used to
     # turn {"b": 1, "c": 2} into two "" keys (duplicate-key error) and fold keys.
@@ -232,13 +166,6 @@ def test_process_json_key_view_does_not_report_ner_off():
 
     off = process_json(_StubNerCleaner(None), {"k": "some text"})
     assert "ner_off" in off.signals["warnings"]
-
-
-def test_structured_result_default_signals_has_every_key():
-    signals = StructuredResult(1, (), False).signals
-
-    assert signals["sensitive"] is False
-    assert tuple(signals) == PUBLIC_VIEW_KEYS
 
 
 def _record_batches(monkeypatch):

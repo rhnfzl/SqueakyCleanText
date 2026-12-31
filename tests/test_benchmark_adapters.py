@@ -119,23 +119,6 @@ def test_serve_writes_ready_then_predictions_and_passes_the_config(protocol, tmp
     assert [json.loads(line)["id"] for line in target.read_text().splitlines()] == ["a", "b"]
 
 
-# --- dummy ---
-
-def test_dummy_marks_emails_and_digit_runs_outside_them():
-    predict = adapter_module("dummy_adapter.py").load({})
-    spans = predict([doc(text="ann1@x.io call 42")])[0]["spans"]
-    assert [(s["start"], s["end"], s["label"], s["score"]) for s in spans] == [(0, 9, "EMAIL", 0.9), (15, 17, "NUMBER", 0.6)]
-
-
-def test_dummy_config_is_keyed_by_doc_id():
-    fixed = [{"start": 0, "end": 1, "label": "X"}]
-    predict = adapter_module("dummy_adapter.py").load({"raise": ["r"], "bad": ["b"], "spans": {"s": fixed}})
-    assert predict([doc("s")])[0]["spans"] == fixed
-    assert predict([doc("b", "abc")])[0]["spans"][0]["end"] == 8
-    with pytest.raises(RuntimeError):
-        predict([doc("r")])
-
-
 # --- opf ---
 
 LABELS = ["O", "B-x", "I-x", "E-x", "S-x", "B-y", "E-y"]

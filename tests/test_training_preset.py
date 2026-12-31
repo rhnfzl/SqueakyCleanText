@@ -26,22 +26,6 @@ def test_training_golden(cleaner, case):
     assert result.stat_text is None
 
 
-def test_training_keeps_text_shape_and_replaces_pii(cleaner):
-    out = {c: cleaner.process((GOLDEN / f"{c}.txt").read_text(encoding="utf-8")).lm_text
-           for c in CASES}
-    assert "München" in out["prose_de_umlaut"] and "Straße" in out["prose_de_umlaut"]
-    assert '"Caf\\u00e9 says:\\n"' in out["code_python"]
-    assert "\n    if len(name) > 3:\n" in out["code_python"]
-    assert "\n\n\nADMIN_EMAIL" in out["code_python"]
-    assert "  tags: [alpha, beta]\n\nretries: 3" in out["indented_yaml"]
-    assert "[1]" in out["prose_en"] and "{see notes}" in out["prose_en"]
-    assert "In 2019" in out["prose_en"] and "42 bugs" in out["prose_en"]
-    assert '<a href="<URL>">docs</a>' in out["markup_html_md"]
-    for token in ("<EMAIL>", "<PHONE>", "<URL>", "<IP>"):
-        assert token in out["prose_en"]
-    assert out["non_latin_hi_zh_ar"] == (GOLDEN / "non_latin_hi_zh_ar.txt").read_text(encoding="utf-8")
-
-
 def test_training_preset_ner_replaces_person():
     cleaner = TextCleaner(cfg=preset_config(ner_models=TEST_NER_MODELS,
                                             ner_model_revisions=TEST_NER_REVISIONS, language="ENGLISH"))

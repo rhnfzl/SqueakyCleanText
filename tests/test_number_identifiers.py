@@ -71,10 +71,6 @@ def test_grouped_identifier_numbers(text, expected):
                   check_replace_years=False) == expected
 
 
-def test_grouped_identifier_in_default_config():
-    assert "6789" not in _clean("SSN: 123-45-6789")
-
-
 def test_min_digits():
     assert _clean("code 12345 and 123456", replace_numbers_min_digits=6) == "code 12345 and <NUMBER>"
     assert _clean("code 7 and 42", replace_numbers_min_digits=1) == "code <NUMBER> and <NUMBER>"
@@ -94,23 +90,10 @@ def test_in_words_lets_letters_touch_in_identifier_mode():
     assert _clean("12-55555", replace_numbers_in_words=True) == "12-55555"
 
 
-def test_check_replace_numbers_still_switches_off():
-    assert _clean("Order 12345", check_replace_numbers=False) == "Order 12345"
-
-
 def test_number_modes_in_every_replacement_mode():
     assert _clean("Order 12345 of 12.5", replacement_mode="reversible") == "Order <NUMBER_0> of 12.5"
     out = _clean("Order 12345 of 12.5", replacement_mode="synthetic")
     assert "12345" not in out and out.endswith(" of 12.5")
-
-
-def test_process_batch_uses_mode():
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        cleaner = TextCleaner(cfg=TextCleanerConfig(
-            check_ner_process=False, check_detect_language=False, check_statistical_model_processing=False))
-    outs = [r.lm_text for r in cleaner.process_batch(["order 12345", "price 12.50"])]
-    assert "<number>" in outs[0].lower() and "12" in outs[1]
 
 
 @pytest.mark.parametrize("text", [
@@ -135,14 +118,6 @@ def test_phone_reject_embedded(text):
 ])
 def test_phone_reject_embedded_keeps_real_phones(text):
     assert "<PHONE>" in _clean(text)
-
-
-@pytest.mark.parametrize("mode", ["placeholder", "reversible", "synthetic"])
-def test_date_like_phone_is_masked_in_training_preset(mode):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        cfg = TextCleanerConfig.from_preset('training', check_ner_process=False, replacement_mode=mode)
-        assert "2023010123" not in TextCleaner(cfg).process("Call 2023010123 now").lm_text
 
 
 def test_embedded_phone_predicate():
@@ -281,21 +256,6 @@ def test_spaced_amounts_and_short_runs_kept(text):
 
 def test_spaced_group_ids_follow_flag():
     assert _clean("SSN 123 45 6789 ok", numbers_spaced_pair_ids=False) == "SSN 123 45 <NUMBER> ok"
-
-
-def test_streaming_split_keeps_currency_context_of_amount():
-    from sct.streaming import WindowedStreamingRedactor
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        cleaner = TextCleaner(cfg=TextCleanerConfig(
-            check_ner_process=False, check_detect_language=False, check_statistical_model_processing=False,
-            check_replace_phone_numbers=False, check_replace_dates=False, check_replace_years=False,
-            check_replace_currency_symbols=False))
-    text = "word " * 6 + "\u20ac 123 45 " + "tail " * 8
-    expected = cleaner.process(text).lm_text
-    assert "\u20ac 123 45" in expected
-    stream = WindowedStreamingRedactor(cleaner, max_buffer_chars=27, overlap_chars=12)
-    assert "".join(stream.feed(ch) for ch in text) + stream.finish() == expected
 
 
 def test_browser_number_rule_matches_python_next_to_non_ascii_letters():

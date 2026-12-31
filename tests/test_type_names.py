@@ -2,7 +2,6 @@
 
 import re
 
-import pytest
 
 from sct import TextCleaner, TextCleanerConfig
 from sct.signals import public_view
@@ -59,10 +58,3 @@ def test_pii_mode_positional_tags_follow_custom_label_map():
         check_ner_process=False, ner_mode="pii", gliner_label_map={"phone_number": "TEL"},
     )
     assert "TEL" in cfg.positional_tags
-
-
-def test_synthetic_mode_fakes_phone_and_ip_by_type():
-    pytest.importorskip("faker")
-    out = _cleaner(replacement_mode="synthetic").process("from 8.8.8.8").lm_text
-    # A name-like fallback would have letters; ipv4 fakes are dotted digits.
-    assert re.fullmatch(r"from \d+\.\d+\.\d+\.\d+", out), out

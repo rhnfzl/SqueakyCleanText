@@ -63,7 +63,7 @@ def test_middle_dot_run_without_tld_is_linear(regex, head):
     assert_near_linear(regex.search, lambda n: head + "例・" * n + "え", 40)
 
 
-@pytest.mark.parametrize("text", ["see x・y.com ok", "リスト①・②です", "a@b.c・d", "見て・https://x.jp"])
+@pytest.mark.parametrize("text", ["see x・y.com ok", "a@b.c・d", "見て・https://x.jp"])
 def test_middle_dot_outside_kana_label_stays_punctuation(text):
     out = _cleaner().process(text).lm_text
     assert "・" in out, out

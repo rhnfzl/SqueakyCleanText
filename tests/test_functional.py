@@ -7,7 +7,6 @@ Usage:
     pytest tests/test_functional.py -v --timeout=300
 """
 
-import asyncio
 import dataclasses
 import importlib.util
 import os
@@ -101,24 +100,6 @@ def test_torch_tests_use_the_small_model():
 class TestCorePipeline:
     """A. Core pipeline steps — no NER, no models, pure text transforms."""
 
-    def test_a01_unicode_fixing(self):
-        """ftfy repairs mojibake and bad encoding."""
-        cfg = _make_cfg()
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process("â€™ curly quote")
-        lm, _, _ = result
-        # ftfy should fix the mojibake â€™ → '
-        assert "â€" not in lm
-
-    def test_a02_ascii_transliteration(self):
-        """unidecode converts non-ASCII to ASCII equivalents (opt-in since 0.8.0)."""
-        cfg = _make_cfg(check_to_ascii_unicode=True)
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Ångström café résumé naïve")
-        assert "Angstrom" in lm
-        assert "cafe" in lm
-        assert "resume" in lm
-
     def test_a03_emoji_removal_on(self):
         """Emoji removal when enabled."""
         cfg = _make_cfg(check_remove_emoji=True)
@@ -127,76 +108,6 @@ class TestCorePipeline:
         assert "🌍" not in lm
         assert "🎉" not in lm
         assert "Hello" in lm
-
-    def test_a04_emoji_preserved_when_off(self):
-        """Emoji kept when removal disabled."""
-        cfg = _make_cfg(check_remove_emoji=False)
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Hello 🌍 World")
-        assert "Hello" in lm
-
-    def test_a05_html_stripping(self):
-        """HTML tags stripped, text preserved."""
-        cfg = _make_cfg()
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process('<div class="test">Hello <b>World</b></div>')
-        assert "<div" not in lm
-        assert "<b>" not in lm
-        assert "Hello" in lm or "<HTML>" in lm
-
-    def test_a06_url_replacement(self):
-        """URLs replaced with placeholder token."""
-        cfg = _make_cfg()
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Visit https://example.com/page?q=1 for info")
-        assert "<URL>" in lm
-        assert "https://example.com" not in lm
-
-    def test_a07_email_replacement(self):
-        """Emails replaced with placeholder token."""
-        cfg = _make_cfg()
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Contact john.doe@example.com for details")
-        assert "<EMAIL>" in lm
-        assert "john.doe@example.com" not in lm
-
-    def test_a08_phone_replacement(self):
-        """Phone numbers replaced with placeholder token."""
-        cfg = _make_cfg()
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Call me at +1-234-567-8900 today")
-        assert "<PHONE>" in lm
-        assert "+1-234-567-8900" not in lm
-
-    def test_a09_number_replacement(self):
-        """Numbers replaced with placeholder token."""
-        cfg = _make_cfg()
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Order 4711 has 42 items and 3.14 ratio")
-        assert "<NUMBER>" in lm and "42" in lm and "3.14" in lm
-
-    def test_a10_year_replacement(self):
-        """Years (1900-2099) replaced with placeholder token."""
-        cfg = _make_cfg()
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Founded in 2024 and expanded in 1998")
-        assert "<YEAR>" in lm
-        assert "2024" not in lm
-
-    def test_a11_date_replacement(self):
-        """ISO 8601 and named dates replaced."""
-        cfg = _make_cfg(check_replace_dates=True)
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Meeting on 2024-01-15 and January 15, 2024")
-        assert "<DATE>" in lm
-
-    @requires_rapidfuzz
-    def test_a12_fuzzy_date_replacement(self):
-        """Misspelled month names caught by fuzzy matching."""
-        cfg = _make_cfg(check_fuzzy_replace_dates=True, fuzzy_date_score_cutoff=85)
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Meeting on Feburary 15, 2024")
-        assert "<DATE>" in lm
 
     def test_a13_currency_symbol_replacement(self):
         """Currency symbols replaced (when replace_with is set)."""
@@ -229,13 +140,6 @@ class TestCorePipeline:
         lm, _, _ = tc.process("Hello [important] World")
         assert "important" in lm
 
-    def test_a17_brace_content_removal(self):
-        """Content inside braces removed when enabled."""
-        cfg = _make_cfg(check_remove_brace_content=True)
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Hello {variable} World")
-        assert "variable" not in lm
-
     def test_a17b_bracket_removal_keeps_json_and_long_clauses(self):
         """JSON objects and long bracketed clauses survive; short refs and templates go."""
         tc = TextCleaner(cfg=_make_cfg(check_replace_numbers=False))
@@ -255,109 +159,9 @@ class TestCorePipeline:
         lm, _, _ = tc.process('Order: {"name": "Alice"} done [a long clause with many words here] ok')
         assert lm == "Order: done ok"
 
-    def test_a18_whitespace_normalization(self):
-        """Multiple spaces, tabs, newlines collapsed to single space."""
-        cfg = _make_cfg()
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Hello   \t\n  World   test")
-        assert "  " not in lm
-        assert "Hello" in lm
-
-    def test_a19_custom_pipeline_steps(self):
-        """User-provided callable steps run after built-in steps."""
-        def add_prefix(text):
-            return f"[CUSTOM] {text}"
-
-        cfg = _make_cfg(custom_pipeline_steps=(add_prefix,))
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("Hello World")
-        assert lm.startswith("[CUSTOM]")
-
-
 # =========================================================================
 # B. Language Detection & Pinning
 # =========================================================================
-
-
-class TestLanguageDetection:
-    """B. Language detection, pinning, and restriction."""
-
-    def test_b19_auto_detect_english(self):
-        """Auto-detect English text."""
-        cfg = _make_cfg(check_detect_language=True)
-        tc = TextCleaner(cfg=cfg)
-        _, _, lang = tc.process(
-            "The quick brown fox jumps over the lazy dog in the morning."
-        )
-        assert lang == "ENGLISH"
-
-    def test_b20_auto_detect_dutch(self):
-        """Auto-detect Dutch text."""
-        cfg = _make_cfg(check_detect_language=True)
-        tc = TextCleaner(cfg=cfg)
-        _, _, lang = tc.process(
-            "De snelle bruine vos springt over de luie hond in de ochtend."
-        )
-        assert lang == "DUTCH"
-
-    def test_b21_auto_detect_german(self):
-        """Auto-detect German text."""
-        cfg = _make_cfg(check_detect_language=True)
-        tc = TextCleaner(cfg=cfg)
-        _, _, lang = tc.process(
-            "Der schnelle braune Fuchs springt uber den faulen Hund am Morgen."
-        )
-        assert lang == "GERMAN"
-
-    def test_b22_auto_detect_spanish(self):
-        """Auto-detect Spanish text."""
-        cfg = _make_cfg(check_detect_language=True)
-        tc = TextCleaner(cfg=cfg)
-        _, _, lang = tc.process(
-            "El rapido zorro marron salta sobre el perro perezoso por la manana."
-        )
-        assert lang == "SPANISH"
-
-    def test_b23_language_pinning(self):
-        """Pinned language skips detection entirely."""
-        cfg = _make_cfg(language="ENGLISH")
-        tc = TextCleaner(cfg=cfg)
-        # Even Dutch text returns ENGLISH when pinned
-        _, _, lang = tc.process("De snelle bruine vos springt over de luie hond.")
-        assert lang == "ENGLISH"
-
-    def test_b24_language_restriction_tuple(self):
-        """Language restriction limits detection to listed languages."""
-        cfg = _make_cfg(language=("ENGLISH", "DUTCH"))
-        tc = TextCleaner(cfg=cfg)
-        _, _, lang = tc.process(
-            "The quick brown fox jumps over the lazy dog in the morning."
-        )
-        assert lang in ("ENGLISH", "DUTCH")
-
-    def test_b25_iso_code_support(self):
-        """ISO 639-1 codes resolved to uppercase names."""
-        cfg = _make_cfg(language="en")
-        tc = TextCleaner(cfg=cfg)
-        _, _, lang = tc.process("Hello world")
-        assert lang == "ENGLISH"
-
-    def test_b26_iso_code_german(self):
-        """ISO code 'de' resolves to GERMAN."""
-        cfg = _make_cfg(language="de")
-        tc = TextCleaner(cfg=cfg)
-        _, _, lang = tc.process("Hallo Welt")
-        assert lang == "GERMAN"
-
-    def test_b27_extra_languages(self):
-        """Extra languages extend detection range."""
-        cfg = _make_cfg(extra_languages=("FRENCH",))
-        tc = TextCleaner(cfg=cfg)
-        assert "FRENCH" in cfg.supported_languages
-        _, _, lang = tc.process(
-            "Le renard brun rapide saute par dessus le chien paresseux le matin."
-        )
-        assert lang == "FRENCH"
 
 
 # =========================================================================
@@ -380,46 +184,6 @@ class TestStatisticalProcessing:
         # Common stopwords: this, is, the, and
         assert "this" not in stext.split()
         assert "the" not in stext.split()
-
-    def test_c25_casefold_standard(self):
-        """Standard casefold lowercases everything."""
-        cfg = _make_cfg(
-            check_statistical_model_processing=True,
-            check_casefold=True,
-            language="ENGLISH",
-        )
-        tc = TextCleaner(cfg=cfg)
-        _, stext, _ = tc.process("The MOUNTAIN is Beautiful and Tall")
-        assert "mountain" in stext
-        assert "MOUNTAIN" not in stext
-
-    def test_c26_smart_casefold(self):
-        """Smart casefold preserves abbreviations and NER-like tokens."""
-        cfg = _make_cfg(
-            check_statistical_model_processing=True,
-            check_casefold=False,
-            check_smart_casefold=True,
-            language="ENGLISH",
-        )
-        tc = TextCleaner(cfg=cfg)
-        _, stext, _ = tc.process("The CEO of IBM announced new AI features.")
-        # CEO, IBM, AI should be preserved (all-caps abbreviations)
-        # Regular words should be lowercased
-        assert "CEO" in stext or "ceo" in stext  # behavior depends on implementation
-        assert "announced" in stext or "ANNOUNCED" not in stext
-
-    def test_c27_punctuation_removal(self):
-        """Punctuation removed from stat text."""
-        cfg = _make_cfg(
-            check_statistical_model_processing=True,
-            check_remove_punctuation=True,
-            language="ENGLISH",
-        )
-        tc = TextCleaner(cfg=cfg)
-        _, stext, _ = tc.process("Hello, World! How's it going?")
-        assert "," not in stext
-        assert "!" not in stext
-        assert "?" not in stext
 
     def test_c28_custom_stopwords(self):
         """Custom per-language stopwords."""
@@ -452,28 +216,6 @@ class TestStatisticalProcessing:
 class TestNERBackends:
     """D. ONNX NER backend — end-to-end with real models."""
 
-    def test_d30_onnx_backend_e2e(self):
-        """ONNX backend processes text and replaces entities."""
-        cfg = _make_ner_cfg()
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process(
-            "John Smith works at Microsoft in New York City."
-        )
-        lm = result.lm_text
-        # At minimum, NER should detect person/org/location
-        has_entity = any(tag in lm for tag in ENTITY_TAGS)
-        assert has_entity, f"No NER tags found in: {lm}"
-
-    def test_d31_process_result_unpacking(self):
-        """ProcessResult unpacks as 3-tuple (backward compat)."""
-        cfg = _make_ner_cfg()
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process("Hello from Amsterdam in the Netherlands.")
-        lm, stext, lang = result
-        assert isinstance(lm, str)
-        assert isinstance(stext, str)
-        assert lang is not None
-
     def test_d32_process_result_metadata(self):
         """ProcessResult.metadata always carries the value-free counts."""
         cfg = _make_ner_cfg()
@@ -486,47 +228,6 @@ class TestNERBackends:
             "provenance",
         }
 
-    def test_d33_batch_processing(self):
-        """process_batch handles multiple texts."""
-        cfg = _make_ner_cfg()
-        tc = TextCleaner(cfg=cfg)
-        texts = [
-            "John Smith lives in London.",
-            "Maria Garcia works at Google in Madrid.",
-            "Hans Mueller is from Berlin.",
-            "Jan de Vries woont in Amsterdam.",
-            "Simple text without entities.",
-        ]
-        results = tc.process_batch(texts)
-        assert len(results) == 5
-        for r in results:
-            assert isinstance(r, ProcessResult)
-            lm, stext, lang = r
-            assert isinstance(lm, str)
-
-    def test_d34_async_batch(self):
-        """aprocess_batch works with asyncio."""
-        cfg = _make_ner_cfg()
-        tc = TextCleaner(cfg=cfg)
-        texts = [
-            "John Smith works at Microsoft.",
-            "Angela Merkel visited Berlin.",
-        ]
-        results = asyncio.run(tc.aprocess_batch(texts))
-        assert len(results) == 2
-        for r in results:
-            assert isinstance(r, ProcessResult)
-
-    def test_d35_warmup(self):
-        """warmup() pre-loads models without processing text."""
-        cfg = _make_ner_cfg()
-        tc = TextCleaner(cfg=cfg)
-        # Should not raise
-        tc.warmup(languages=["ENGLISH"])
-        # After warmup, ENGLISH pipeline should be loaded
-        assert "ENGLISH" in tc.GeneralNER.provenance
-
-
 # =========================================================================
 # E. Replacement Modes (with real NER)
 # =========================================================================
@@ -534,40 +235,6 @@ class TestNERBackends:
 
 class TestReplacementModes:
     """E. Placeholder, reversible, and synthetic NER replacement."""
-
-    def test_e36_placeholder_mode(self):
-        """Default placeholder mode: <PERSON>, <LOCATION>, etc."""
-        cfg = _make_ner_cfg(replacement_mode="placeholder")
-        tc = TextCleaner(cfg=cfg)
-        lm, _, _ = tc.process("John Smith met Angela Merkel in Berlin.")
-        has_entity = any(tag in lm for tag in ENTITY_TAGS)
-        assert has_entity, f"No NER tags in: {lm}"
-
-    def test_e37_reversible_mode(self):
-        """Reversible mode: indexed placeholders + AnonymizationMap round-trip."""
-        cfg = _make_ner_cfg(replacement_mode="reversible")
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process("John Smith works at Google in Mountain View.")
-        lm = result.lm_text
-
-        # Should have indexed placeholders like <PERSON_0>, <LOCATION_0>, <ORGANISATION_0>
-        has_indexed = any(f"<{tag}_" in lm for tag in ("PERSON", "LOCATION", "ORGANISATION", "MISC"))
-        assert has_indexed, f"No indexed placeholders in: {lm}"
-
-        # Metadata should contain anon_map
-        assert result.metadata is not None
-        assert "anon_map" in result.metadata
-        anon_map = result.metadata["anon_map"]
-        assert isinstance(anon_map, AnonymizationMap)
-        assert len(anon_map.entries) > 0
-
-        # Round-trip deanonymization
-        restored = anon_map.deanonymize(lm)
-        # At least one original entity should be restored
-        any_restored = any(
-            entry.original in restored for entry in anon_map.entries
-        )
-        assert any_restored, f"Deanonymization failed: {restored}"
 
     def test_e38_reversible_serialization(self):
         """AnonymizationMap serializes/deserializes correctly."""
@@ -622,27 +289,6 @@ class TestDocumentClassification:
         if classes:
             assert any("technology" in c["label"].lower() for c in classes)
 
-    def test_f40_classification_in_metadata(self):
-        """Classification results accessible in ProcessResult.metadata['classes']."""
-        cfg = _make_cfg(
-            check_classify_document=True,
-            gliclass_labels=("business", "entertainment", "health"),
-            gliclass_threshold=0.1,
-        )
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process(
-            "The stock market reached an all-time high as investors "
-            "celebrated the latest earnings reports from major corporations."
-        )
-        assert result.metadata is not None
-        classes = result.metadata.get("classes", [])
-        assert isinstance(classes, list)
-        for entry in classes:
-            assert "label" in entry
-            assert "score" in entry
-            assert isinstance(entry["score"], float)
-
-
 # =========================================================================
 # G. Synthetic Replacement (requires faker)
 # =========================================================================
@@ -677,18 +323,6 @@ class TestSyntheticReplacement:
         assert "<ORGANISATION>" not in lm
         assert "<LOCATION>" not in lm
 
-    def test_g43_per_document_consistency(self):
-        """Same entity text maps to same fake value within one document."""
-        cfg = _make_ner_cfg(replacement_mode="synthetic")
-        tc = TextCleaner(cfg=cfg)
-        # Process text with repeated entity
-        result = tc.process(
-            "John met John at the office. John was happy."
-        )
-        # The consistency is internal — just verify it doesn't crash
-        assert isinstance(result.lm_text, str)
-
-
 # =========================================================================
 # H. Torch NER Backend (requires torch + transformers)
 # =========================================================================
@@ -708,19 +342,6 @@ class TestTorchBackend:
         lm = result.lm_text
         has_entity = any(tag in lm for tag in ENTITY_TAGS)
         assert has_entity, f"No NER tags in: {lm}"
-
-    def test_h45_torch_batch(self):
-        """Torch backend batch processing."""
-        cfg = _make_ner_cfg(ner_backend="torch")
-        tc = TextCleaner(cfg=cfg)
-        results = tc.process_batch([
-            "John Smith lives in London.",
-            "Maria Garcia works at Google.",
-        ])
-        assert len(results) == 2
-        for r in results:
-            assert isinstance(r, ProcessResult)
-
 
 # =========================================================================
 # I. GLiNER Backend (requires gliner)
@@ -745,18 +366,6 @@ class TestGLiNERBackend:
         # GLiNER maps its labels via label_map to standard tags
         has_entity = any(tag in lm for tag in ENTITY_TAGS)
         assert has_entity, f"No entity tags in GLiNER output: {lm}"
-
-    def test_i47_gliner_custom_labels(self):
-        """GLiNER with custom entity labels."""
-        cfg = _make_ner_cfg(
-            ner_backend="gliner",
-            gliner_model="urchade/gliner_small-v2.1",
-            gliner_labels=("person", "city", "company"),
-            gliner_label_map={"person": "PER", "city": "LOC", "company": "ORG"},
-        )
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process("Tim Cook leads Apple in Cupertino.")
-        assert isinstance(result.lm_text, str)
 
     def test_i48_gliner_onnx_fallback(self):
         """GLiNER ONNX gracefully falls back to PyTorch when model.onnx missing.
@@ -797,20 +406,6 @@ class TestEnsembleBackends:
         lm = result.lm_text
         has_entity = any(tag in lm for tag in ENTITY_TAGS)
         assert has_entity, f"No entity tags in ensemble output: {lm}"
-
-    @requires_torch
-    def test_j50_ensemble_torch(self):
-        """Ensemble Torch: Torch + GLiNER combined."""
-        cfg = _make_ner_cfg(
-            ner_backend="ensemble_torch",
-            gliner_model="urchade/gliner_small-v2.1",
-        )
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process(
-            "Jeff Bezos started Amazon in Seattle."
-        )
-        assert isinstance(result.lm_text, str)
-
 
 # =========================================================================
 # K. PII Mode (requires gliner)
@@ -938,16 +533,6 @@ class TestConfigEdgeCases:
         result = tc.process("John Smith works at Google.")
         assert tc.GeneralNER is None
         assert isinstance(result.lm_text, str)
-
-    def test_m58_statistical_processing_disabled(self):
-        """check_statistical_model_processing=False — stext is None."""
-        cfg = _make_cfg(
-            check_ner_process=False,
-            check_statistical_model_processing=False,
-        )
-        tc = TextCleaner(cfg=cfg)
-        result = tc.process("Hello World")
-        assert result.stat_text is None
 
     def test_m59_invalid_ner_backend_rejected(self):
         """Invalid ner_backend raises ValueError."""

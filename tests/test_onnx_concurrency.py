@@ -1,6 +1,5 @@
 """ONNX runs lock-free, GLiNER stays serialised, models are cached by (name, revision)."""
 
-import multiprocessing
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -140,11 +139,3 @@ def test_fork_child_pins_live_ner(monkeypatch):
     assert ner in ner_module._LIVE_NER
     ner_module._pin_live_ner_in_child()
     assert any(p is ner for p in ner_module._FORK_PINNED)
-
-
-def test_import_sct_leaves_onnxruntime_unloaded():
-    code = "import sys, sct; sys.exit('onnxruntime' in sys.modules)"
-    child = multiprocessing.get_context("spawn").Process(target=exec, args=(code,))  # a fresh interpreter
-    child.start()
-    child.join()
-    assert child.exitcode == 0

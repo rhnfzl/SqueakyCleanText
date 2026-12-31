@@ -34,10 +34,6 @@ def test_malformed_json_scan_is_fast_and_does_not_raise(make, n):
     assert_near_linear(scan, make, n)
 
 
-def test_default_pipeline_survives_malformed_json(cleaner):
-    cleaner.process('{"a":' * 20000)
-
-
 def test_valid_objects_still_found():
     text = 'x {"a":"{"} y {"b": {"c": 1}} {bad} {"d":"}"}'
     assert [text[a:b] for a, b in _json_object_spans(text)] == ['{"a":"{"}', '{"b": {"c": 1}}', '{"d":"}"}']

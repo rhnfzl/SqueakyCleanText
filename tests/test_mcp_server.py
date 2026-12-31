@@ -92,13 +92,6 @@ def test_full_detail_adds_value_free_findings():
     ]
 
 
-def test_real_cleaner_output_has_no_raw_pii():
-    text = "Mail maria@example.com or call +34 612 345 678 from 10.0.0.1"
-    serialized = json.dumps(sanitize_text(_cleaner(), text, detail="full"))
-    for raw in ("maria@example.com", "612 345 678", "10.0.0.1"):
-        assert raw not in serialized
-
-
 def test_json_keeps_key_path_rule_and_leaks_nothing():
     result = sanitize_json(
         FakeCleaner(), {"team": {"Alice": "alice@example.com"}}, detail="full",

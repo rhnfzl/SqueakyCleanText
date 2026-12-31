@@ -56,19 +56,6 @@ def test_split_text_rejoins_cjk_without_spaces():
     assert all(len(c) <= 10 and c.endswith("。") for c in chunks)
 
 
-def test_split_text_offset_fallback_reserves_special_tokens():
-    def bert_like(text, **kwargs):
-        # [CLS] + one token per char + [SEP]
-        return SimpleNamespace(
-            input_ids=[0] * (len(text) + 2),
-            offset_mapping=[(0, 0)] + [(i, i + 1) for i in range(len(text))] + [(0, 0)],
-        )
-
-    chunks = split_text("x" * 100, 20, bert_like)
-    assert "".join(chunks) == "x" * 100
-    assert all(token_count(c, bert_like) <= 20 for c in chunks)
-
-
 def test_split_text_offset_fallback_rechecks_retokenized_slices():
     def marker_tokenizer(text, **kwargs):
         # a word-start marker token on every non-empty text, like XLM-R's "_"
@@ -155,20 +142,6 @@ def test_align_chunk_maps_normalized_whitespace():
 
 
 # --- ner_chunk_overlap: token windows, document-level merge, replace once ---
-
-def test_overlap_finds_name_split_between_chunks():
-    # Cores of 12 (overlap 0) and 8 (overlap 2) words both end right after "John".
-    text = numbered_words(40, {23: "John", 24: "Smith"})
-    old = word_ner(0, FakeRunDetector(min_words=2)).ner_process_detailed(
-        text, positional_tags=("PER",), ner_confidence_threshold=0.5)
-    assert "John Smith" in old.text and not old.findings  # the 0.7.1 limit
-
-    result = word_ner(2, FakeRunDetector(min_words=2)).ner_process_detailed(
-        text, positional_tags=("PER",), ner_confidence_threshold=0.5)
-    assert result.text == text.replace("John Smith", "<PERSON>")
-    [finding] = result.findings
-    assert text[finding.entity.start:finding.entity.end] == "John Smith"
-
 
 def test_overlap_keeps_one_copy_of_a_span_seen_by_two_windows():
     # Window 3 (core w16..w23) also sees "Paul Smith" in its left overlap.

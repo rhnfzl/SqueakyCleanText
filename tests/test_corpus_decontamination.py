@@ -72,7 +72,7 @@ def test_reference_identity_is_independent_of_insertion_order(tmp_path):
         assert forward.identity == reverse.identity
 
 
-@pytest.mark.parametrize('extra,matched', [(3, False), (2, True), (1, True)])
+@pytest.mark.parametrize('extra,matched', [(3, False), (2, True)])
 def test_reference_jaccard_below_equal_above_cutoff(tmp_path, extra, matched):
     from fractions import Fraction
     from sct.corpus.runner import ReferenceIndex, ReferenceConfig

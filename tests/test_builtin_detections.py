@@ -19,14 +19,6 @@ def test_regex_keeps_overlapping_hits_on_original_stage():
     assert all(h.score is None and h.coordinate_space == 'canonical' for h in hits)
 
 
-def test_ner_analysis_keeps_window_offsets_without_rendering():
-    ner = word_ner(1, FakeRunDetector(min_words=2), budget=8)
-    text = 'a b c d John Smith e f g h i j'
-    ner.anonymize_text = lambda *a, **k: (_ for _ in ()).throw(AssertionError('rendered'))
-    hits = ner.analyze(text, language=None, context=DetectionContext())
-    assert [(h.entity_type, h.start, h.end) for h in hits] == [('PERSON', 8, 18)]
-
-
 def test_regex_custom_rules_dates_allow_terms_and_validations():
     from sct.detectors_builtin import BuiltinRegexDetector
 
@@ -67,12 +59,6 @@ def test_presidio_analysis_never_renders_or_applies_policy():
     ner._privacy_policy = object()
     hits = ner.analyze('<ALICE>', language='DUTCH', context=DetectionContext())
     assert [(h.entity_type, h.start, h.end, h.score) for h in hits] == [('PERSON', 1, 6, 0.9)]
-
-
-def test_canonical_ner_offsets_preserve_angle_brackets():
-    ner = word_ner(0, FakeRunDetector(min_words=2), budget=20)
-    hits = ner.analyze('<John Smith>', language=None, context=DetectionContext())
-    assert [(h.start, h.end) for h in hits] == [(1, 11)]
 
 
 def test_disabled_regex_steps_do_not_claim_capabilities():

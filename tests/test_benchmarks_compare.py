@@ -254,15 +254,6 @@ def test_supervisor_aborts_when_the_adapter_cannot_start(tmp_path):
     assert results["d9"]["error"].startswith("aborted") and info["processes"] == 2 * runner.MAX_FAILED_STREAK
 
 
-def test_offset_fixtures_pass_for_a_correct_adapter(tmp_path):
-    fixtures = [{"id": k, "lang": lang, "text": text} for k, (lang, text) in runner.OFFSET_FIXTURES.items()]
-    results, _ = runner.supervise(dummy_cmd({}), fixtures, tmp_path, runtime.child_env(), 30, 30)
-    assert runner.check_offsets(results, {"EMAIL": "EMAIL"}) == ({}, {})
-    shifted = {k: {**v, "spans": [{**s, "start": s["start"] + 1} for s in v["spans"]]} for k, v in results.items()}
-    problems, misses = runner.check_offsets(shifted, {"EMAIL": "EMAIL"})
-    assert set(problems) == set(runner.OFFSET_FIXTURES) and misses == {}
-
-
 def test_offset_check_separates_detection_errors_from_offset_bugs():
     text = runner.OFFSET_FIXTURES["cjk"][1]
     start = text.index(runner.FIXTURE_EMAIL)

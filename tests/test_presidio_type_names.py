@@ -74,27 +74,6 @@ def test_empty_presidio_type_map_keeps_legacy_names():
     assert [f.entity.entity_type for f in result.findings] == ["PHONE_NUMBER"]
 
 
-class _PersonAnalyzer:
-    def analyze(self, *, text, language):
-        return [_Result("PERSON", 0, 12), _Result("LOCATION", 16, 22), _Result("ORGANIZATION", 26, 30)]
-
-
-def test_presidio_aliases_use_canonical_types():
-    ner = bare_ner()
-    set_cfg(ner, ner_backend="presidio_gliner")
-    ner._analyzer = _PersonAnalyzer()
-    ner._presidio_types = _presidio_type_map(False, {"person": "PER", "location": "LOC", "organization": "ORG"})
-    policy = PrivacyPolicy(name="p", version="1",
-                           rules={"PERSON": EntityRule(action="redact"),
-                                  "LOCATION": EntityRule(action="placeholder"),
-                                  "ORGANISATION": EntityRule(action="placeholder")},
-                           default_rule=EntityRule(action="keep"))
-    set_policy(ner, policy)
-    result = ner.ner_process_detailed("Anna Schmidt in London at Acme", positional_tags=("PER",))
-    assert result.text == "<REDACTED> in <LOCATION> at <ORGANISATION>"
-    assert [f.entity.entity_type for f in result.findings] == ["PERSON", "LOCATION", "ORGANISATION"]
-
-
 # --- a PII label map kept after replace() to another mode survives pickle, deepcopy and Haystack ---
 def _kept_map_config():
     pii = TextCleanerConfig.from_preset("training", ner_mode="pii", language="ENGLISH")

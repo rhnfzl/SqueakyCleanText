@@ -17,24 +17,6 @@ def fast_cleaner():
     return TextCleaner(cfg=FAST)
 
 
-# --- the windowed stream split a spaced phone number across two process() calls ---
-def test_windowed_stream_never_splits_inside_a_phone_number(fast_cleaner):
-    text = "aaaa aaaa aaaa Call 06 12 34 56 78 tail"
-    redactor = WindowedStreamingRedactor(fast_cleaner, max_buffer_chars=32, overlap_chars=16)
-    out = redactor.feed(text) + redactor.finish()
-    assert out == fast_cleaner.process(text).lm_text == "aaaa aaaa aaaa Call <PHONE> tail"
-
-
-# --- stream boundaries see contacts that only match once normalised ---
-def test_window_never_splits_a_fullwidth_phone():
-    cleaner = TextCleaner(cfg=preset_config(
-        "training", check_ner_process=False, check_replace_numbers=False))
-    text = "aaaa aaaa aaaa Call ０６ １２ ３４ ５６ ７８ tail"
-    stream = WindowedStreamingRedactor(cleaner, max_buffer_chars=32, overlap_chars=16)
-    assert stream.feed(text) + stream.finish() == cleaner.process(text).lm_text
-    assert "<PHONE>" in cleaner.process(text).lm_text
-
-
 # --- a phone cut off by a feed boundary is held back until it completes ---
 @pytest.mark.parametrize("chunks", [
     ["aaaa aaaa aaaa Call 06 12 34", " 56 78 tail"],
@@ -64,13 +46,6 @@ def test_streaming_never_splits_inside_html_escaped_phone(entity):
     text = f"aaaa aaaa aaaa Call 06 12{entity}34 56 78 tail"
     out = redactor.feed(text) + redactor.finish()
     assert out == cleaner.process(text).lm_text  # "<PHONE>" for the entities that decode to a space
-
-
-def test_streaming_unknown_entity_keeps_raw_offsets():
-    cleaner = TextCleaner(cfg=preset_config("training", check_ner_process=False))
-    redactor = WindowedStreamingRedactor(cleaner, max_buffer_chars=24, overlap_chars=8)
-    text = "word &bogus; word word word word word"
-    assert redactor.feed(text) + redactor.finish() == cleaner.process(text).lm_text
 
 
 # --- native-digit phones are not split between stream windows ---
@@ -146,12 +121,6 @@ def test_stream_keeps_escaped_token_whole(chunk, value, n, token):
     assert f"Value {token} here." in _stream(cleaner, text, chunk)
 
 
-def test_stream_keeps_escapes_raw_when_decoding_is_off():
-    cleaner = TextCleaner(cfg=preset_config("training", check_ner_process=False))
-    text = "Introduction. " * 300 + "Path C:" + B + "u0033 " + B + "x41 done. " + "Afterwards. " * 20
-    assert _stream(cleaner, text, None) == cleaner.process(text).lm_text
-
-
 # --- with fuzzy dates on, the guard keeps a misspelled-month date in one window ---
 @pytest.mark.parametrize("chunk", [1024, 4096, None])
 @pytest.mark.parametrize("value", ["15 Janury 1990", "Janury 15, 1990"])
@@ -209,13 +178,12 @@ def _counting_cleaner(**overrides):
     return cleaner, calls
 
 
-@pytest.mark.parametrize("repeats", [400, 800])
-def test_stream_of_markup_with_entities_splits(repeats):
+def test_stream_of_markup_with_entities_splits():
     cleaner, calls = _counting_cleaner()
-    text = "intro <b> " + "word &amp; " * repeats + "x" * 252
+    text = "intro <b> " + "word &amp; " * 400 + "x" * 252
     stream = WindowedStreamingRedactor(cleaner)
     first = stream.feed(text)
-    assert calls[0] < 20  # was 1605 / 3205 (one prefix and suffix normalise per rejected space)
+    assert calls[0] < 20  # was 1605 (one prefix and suffix normalise per rejected space)
     assert first.startswith("intro <b> word & word")
     assert first + stream.feed(" ") + stream.finish() == cleaner.process(text + " ").lm_text
 

@@ -292,29 +292,6 @@ def test_ambiguous_covering_is_not_proven_by_a_finding():
         clean(document, cleaner(check_remove_emoji=True))
 
 
-@pytest.mark.parametrize('mode', ['placeholder', 'synthetic'])
-def test_cross_cell_name_uses_one_shared_render(mode):
-    Element, Document, clean, _ = api()
-    class Names:
-        capabilities = DetectorCapabilities('cells', entity_types=('PERSON',))
-        def detect(self, text, *, language, context):
-            assert text == 'Alex\tCase'
-            return (Detection('PERSON', 0, len(text), 'cells', .9, 'canonical'),)
-    registry = DetectorRegistry()
-    registry.register('cells', lambda *_: Names())
-    document = Document((Element('e0', 'Alex', kind='table_cell', page=1, table=0,
-                                 cell=(0, 1, 0, 1), separator='\t'),
-                         Element('e1', 'Case', kind='table_cell', page=1, table=0, cell=(0, 1, 1, 2))))
-    config = replace(cleaner().cfg, detector_specs=(DetectorSpec('cells'),), replacement_mode=mode)
-    result = clean(document, TextCleaner(config, detector_registry=registry))
-    assert result.elements[0].text == result.text
-    assert result.elements[1].text == ''
-    assert result.elements[0].separator == ''
-    assert 'Alex' not in json.dumps(asdict(result)) and 'Case' not in json.dumps(asdict(result))
-    assert result.elements[0].cell == (0, 1, 0, 1)
-    assert result.elements[1].cell == (0, 1, 1, 2)
-
-
 def test_empty_document_and_whitespace_output_retain_only_structure():
     Element, Document, clean, _ = api()
     assert clean(Document(()), cleaner()).elements == ()

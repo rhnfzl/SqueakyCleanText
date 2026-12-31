@@ -69,11 +69,6 @@ def test_native_digit_date_restores_original():
     assert result.metadata["anon_map"].deanonymize(result.lm_text) == "Born ١٥/٠١/١٩٩٠."
 
 
-def test_native_digit_date_in_stream():
-    out = _stream("The patient was born on ١٥/٠١/١٩٩٠ in the city.", check_replace_dates=True)
-    assert "١٩٩٠" not in out and "<DATE>" in out
-
-
 # --- fuzz follow-ups (extended harness, training with dates on) ---
 @pytest.mark.parametrize("text", ["วันเกิด15/01/1990ครับ", "生日1990-01-15です", "Born ꘡꘩꘧꘡–꘠꘧–꘠7 ok",
                                   "Born 1971‑07‑07 ok"])

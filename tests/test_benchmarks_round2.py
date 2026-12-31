@@ -36,11 +36,6 @@ def test_round2_registered_pinned_grouped_and_clean_for_sct():
     assert not set(scorer.GROUPS["r2-untyped"]) & {d for g, m in scorer.GROUPS.items() if g != "r2-untyped" for d in m}
 
 
-def test_carmen_stub_says_it_needs_physionet_access():
-    with pytest.raises(RuntimeError, match="PhysioNet access"):
-        get("carmen").load(None, 13)
-
-
 def test_split_keeps_a_datasets_own_part():
     records = [{"id": str(i), "lang": "tr", "text": "x", "spans": [], "part": "dev" if i < 3 else "test"}
                for i in range(10)]

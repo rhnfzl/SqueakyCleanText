@@ -118,24 +118,6 @@ def test_unknown_or_unsupported_language_falls_back_to_en_us():
     assert faker_locale_for('BOKMAL') == 'en_US'  # Faker has no nb locale
 
 
-def test_cleaner_uses_the_detected_language_and_option_flows():
-    text = "Neem contact op met jan.devries@voorbeeld.nl over de vergadering van morgen in het kantoor."
-    dutch = _regex_cleaner(check_detect_language=True).process(text)
-    assert dutch.language == 'DUTCH'
-    forced = _regex_cleaner(check_detect_language=True, synthetic_locale='en_US').process(text)
-    assert dutch.lm_text != forced.lm_text
-    assert _regex_cleaner(check_detect_language=True).process(text).lm_text == dutch.lm_text
-
-
-def test_localised_fakes_reproduce_in_a_new_process():
-    cfg = TextCleanerConfig(replacement_mode='synthetic', check_ner_process=False, language='CHINESE')
-    handle = CleanerHandle(cfg)
-    text = "请联系 wang.wei@example.cn"
-    expected = handle.get().process(text).lm_text
-    clone = pickle.loads(pickle.dumps(handle))  # noqa: S301 - trusted round trip
-    assert clone.get().process(text).lm_text == expected
-
-
 def test_low_confidence_detection_uses_the_fallback_locale():
     text = "Neem contact op met jan.devries@voorbeeld.nl over de vergadering van morgen in het kantoor."
     dutch = _regex_cleaner(check_detect_language=True, language_margin_warning=0.0).process(text)

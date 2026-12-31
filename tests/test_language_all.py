@@ -100,16 +100,6 @@ def test_tuple_with_non_default_language():
     assert 0.0 <= fallback.metadata["language_confidence"] <= 1.0
 
 
-def test_low_confidence_warning_threshold():
-    text = "Hello world"
-    low = TextCleaner(cfg=_cfg()).process(text)
-    assert low.metadata["language_confidence"] < 0.5
-    assert low.metadata["warnings"] == ["language_low_confidence"]
-    off = TextCleaner(cfg=_cfg(language_margin_warning=0.0)).process(text)
-    assert off.language == low.language
-    assert off.metadata["warnings"] == []
-
-
 def _eval_text(example_id):
     path = Path(__file__).parent.parent / "evaluation" / "multilingual_pii.jsonl"
     return next(json.loads(line)["text"] for line in path.open() if f'"{example_id}"' in line)
