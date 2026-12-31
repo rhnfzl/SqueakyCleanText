@@ -174,4 +174,6 @@ jobs:
       env:
         SCT_MP_START: ${{ matrix.start }}
       run: |
-        .venv/bin/pytest tests/test_linux_workers.py tests/test_integrations_*.py -v -rs --cov=sct/integrations --cov-config=.coveragerc-integrations --cov-fail-under=85 --durations=10
+        # The five slow tests start their own processes; worksteal spreads them over the cores.
+        .venv/bin/pytest tests/test_linux_workers.py tests/test_integrations_*.py -n 4 --dist worksteal --max-worker-restart=0 \
+          -v -rs --cov=sct/integrations --cov-config=.coveragerc-integrations --cov-fail-under=85 --durations=10
