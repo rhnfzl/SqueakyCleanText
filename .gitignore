@@ -176,7 +176,11 @@ docs/V060_PLAN.md
 docs/FUNCTIONAL_TEST_REPORT.md
 squeakycleantext-explorer.html
 ralph-loop-prompt.md
-.claude/
+.claude/*
+# Claude Code reads skills only from .claude/skills; the project skills are links to .agents/skills.
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify-*
 .playwright-mcp/
 onnx_exports/
 =*
@@ -186,7 +190,12 @@ site/
 # desloppify local state
 .desloppify/
 
+# Working notes and agent eval results
+.local/
+
 # HTML artifacts (reports, chart exports) bloat the repo: keep them local.
 # To commit one on purpose: git add -f <file>
 *.html
 *.htm
+# Written by onnxruntime when it has no network
+:memory:.ses
