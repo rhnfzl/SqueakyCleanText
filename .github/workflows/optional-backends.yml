@@ -148,25 +148,48 @@ jobs:
         env:
           PROFILE: ${{ matrix.profile }}
         run: uv sync --locked --extra dev --extra test --extra "$PROFILE"
-      - name: Exercise installed provider
-        env:
-          SCT_OPTIONAL_PROFILE: ${{ matrix.profile }}
-          HF_HUB_OFFLINE: "1"
-        run: .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py tests/test_baseline_measurement.py -v -s
-
+      - name: Identify the pinned PDF artifacts
+        id: pdf-artifacts
+        # Everything that decides which files are downloaded and how: a change must download again.
+        run: |
+          key=$({ cat sct/integrations/docling.py
+                  grep -A 1 -E '^name = "(docling.*|rapidocr|huggingface-hub|hf-xet)"' uv.lock; } | sha256sum | cut -d ' ' -f 1)
+          echo "key=docling-artifacts-v1-$RUNNER_OS-$key" >> "$GITHUB_OUTPUT"
+      - name: Restore the pinned PDF artifacts
+        id: pdf-cache
+        # Only pull requests: the weekly run keeps testing the real download.
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: .docling-artifacts
+          key: ${{ steps.pdf-artifacts.outputs.key }}
       - name: Prepare explicit pinned PDF artifacts
+        if: steps.pdf-cache.outputs.cache-hit != 'true'
         run: |
           .venv/bin/python -c 'from pathlib import Path; from sct.integrations.docling import prepare_docling_artifacts; prepare_docling_artifacts(Path(".docling-artifacts"), allow_download=True)'
+      - name: Save the pinned PDF artifacts
+        # About 400 MB, so keep one copy: pull requests can read the entry saved on main.
+        if: matrix.python == '3.12' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: .docling-artifacts
+          key: ${{ steps.pdf-artifacts.outputs.key }}
 
-      - name: Exercise native offline PDF layout, OCR and tables
+      - name: Exercise installed provider and native offline PDF layout, OCR and tables
         env:
-          SCT_OPTIONAL_PROFILE: documents
+          SCT_OPTIONAL_PROFILE: ${{ matrix.profile }}
           SCT_DOCLING_ARTIFACTS: .docling-artifacts
           HF_HUB_OFFLINE: "1"
           ORT_DISABLE_TELEMETRY: "1"
+          # Two workers with two model threads each fill the runner's four CPUs.
           OMP_NUM_THREADS: "2"
+          # Python 3.14 already defaults to this line coverage engine.
+          COVERAGE_CORE: sysmon
+        # worksteal splits the slow PDF tests, which sit next to each other. -rP prints what the tests report.
         run: >-
-          .venv/bin/python -m pytest tests/test_docling_integration.py -v -s
+          .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py
+          tests/test_baseline_measurement.py tests/test_docling_integration.py -v -rP --durations=10
+          -n 2 --dist worksteal --max-worker-restart=0
           --cov=sct/integrations --cov-config=.coveragerc-documents --cov-fail-under=85
 
   combined-acceptance:
