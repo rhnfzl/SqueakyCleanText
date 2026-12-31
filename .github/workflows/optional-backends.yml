@@ -181,7 +181,6 @@ jobs:
           SCT_DOCLING_ARTIFACTS: .docling-artifacts
           HF_HUB_OFFLINE: "1"
           ORT_DISABLE_TELEMETRY: "1"
-          # Two workers with two model threads each fill the runner's four CPUs.
           OMP_NUM_THREADS: "2"
           # Python 3.14 already defaults to this line coverage engine.
           COVERAGE_CORE: sysmon
@@ -189,7 +188,7 @@ jobs:
         run: >-
           .venv/bin/python -m pytest tests/test_optional_profiles.py tests/test_processing_compatibility.py
           tests/test_baseline_measurement.py tests/test_docling_integration.py -v -rP --durations=10
-          -n 2 --dist worksteal --max-worker-restart=0
+          -n 3 --dist worksteal --max-worker-restart=0
           --cov=sct/integrations --cov-config=.coveragerc-documents --cov-fail-under=85
 
   combined-acceptance:
