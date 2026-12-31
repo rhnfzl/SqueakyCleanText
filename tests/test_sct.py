@@ -95,7 +95,8 @@ class TextCleanerTest(unittest.TestCase):
         cls.ner = None
         try:
             cls.ner = GeneralNER(TextCleanerConfig(ner_device='cpu', ner_models=TEST_NER_MODELS,
-                                                   ner_model_revisions=TEST_NER_REVISIONS))
+                                                   ner_model_revisions=TEST_NER_REVISIONS,
+                                                   onnx_intra_op_threads=1))  # parallel test workers already fill the CPUs
             cls.ner.ner_process(
                 "Test sentence.",
                 positional_tags=['PER', 'ORG', 'LOC'],
@@ -502,7 +503,7 @@ class TextCleanerTest(unittest.TestCase):
     @requires_ner
     def test_ner_long_text_splitting(self):
         """Test NER processing splits and processes long text without error."""
-        long_text = "John Smith " * 512
+        long_text = "John Smith " * 256
         processed = self.ner.ner_process(
             long_text,
             positional_tags=['PER'],

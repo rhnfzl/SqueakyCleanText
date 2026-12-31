@@ -940,6 +940,9 @@ def _false_positive(run, context_doc):
                     signature=f"false_positive|{run.preset}|{'+'.join(run.case['scripts'])}{run.suffix}")]
 
 
+_FASTEST_SMALL: dict[str, float] = defaultdict(float)  # preset -> least CPU time of a small run in _slow
+
+
 def _slow(run):
     """A long run of styled punctuation after a letter, with no letter or digit after it, stays linear."""
     rng = random.Random(f"{run.case['seed']}-slow-{run.preset}")  # noqa: S311
@@ -948,9 +951,10 @@ def _slow(run):
     small = large = float("inf")
     for _ in range(2):  # noise only adds time: a first run within the limit is enough, best of two before a report
         large = min(large, _seconds(run.placeholder, left + "".join(chars) + " "))
-        if large <= 0.05:
-            return []  # within the limit whatever the small one takes
+        if large <= 8 * _FASTEST_SMALL[run.preset] + 0.05:
+            return []  # within the limit unless the small one beats every small one so far
         small = min(small, _seconds(run.placeholder, left + "".join(chars[:2000]) + " "))
+        _FASTEST_SMALL[run.preset] = min(small, _FASTEST_SMALL[run.preset] or small)
         if large <= 8 * small + 0.05:
             return []
     return [_record(run, left + "".join(chars) + " ", "slow", "placeholder",
