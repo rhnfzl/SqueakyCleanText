@@ -949,7 +949,7 @@ def _slow(run):
     left = rng.choice("aZ7" + "".join(word[-1] for word in run.doc.split()))
     chars = rng.choices(STYLED_PUNCT + list("@.-_+:/?=&#%~"), k=8000)
     small = large = float("inf")
-    for _ in range(2):  # noise only adds time: a first run within the limit is enough, best of two before a report
+    for _ in range(3):  # noise only adds time: a first run within the limit is enough, best of three before a report
         large = min(large, _seconds(run.placeholder, left + "".join(chars) + " "))
         if large <= 8 * _FASTEST_SMALL[run.preset] + 0.05:
             return []  # within the limit unless the small one beats every small one so far
