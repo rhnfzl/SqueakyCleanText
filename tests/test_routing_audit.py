@@ -1,6 +1,7 @@
 """Saved observations must support scoring without executing a detector."""
 from copy import deepcopy
 import json
+import pickle
 from pathlib import Path
 import shutil
 from types import SimpleNamespace
@@ -47,9 +48,10 @@ def frozen_context(tmp_path, monkeypatch):
         """Every policy here saves the same predictions, so score each distinct input once."""
         key = json.dumps([records, predictions, count_view])
         if key not in scored:
-            scored[key] = real_score(records, predictions, count_view=count_view)
+            # Loading a pickle copies the report at a fraction of the cost of deepcopy.
+            scored[key] = pickle.dumps(real_score(records, predictions, count_view=count_view))
             assert json.dumps([records, predictions, count_view]) == key, 'score changed its inputs'
-        return deepcopy(scored[key])
+        return pickle.loads(scored[key])  # noqa: S301
     monkeypatch.setattr(routing, 'score', score_once)
     calibrations = dict(schema_version=2, default_policy='always_run', model_identities=routing.MODELS,
         calibrations={c['id']: dict(routing.configuration(c).routing_calibration) for c in routing.candidate_grid()})
@@ -155,7 +157,8 @@ def write_phase_observations(context, partition, candidate):
             observations=[dict(id=row['id'], predictions=[{key: span[key] for key in ('label', 'start', 'end')}
                 for span in row['spans']], duration_ms=1, actual_model_calls={'fast': 1, 'full': 1},
                 skipped_stages=0, routing_reasons=[], language_source='detected') for row in rows])
-        routing.save(context.raw_path(partition, policy, repeat), batch)
+        # Compact and without fsync: only the content of these many files matters here.
+        context.raw_path(partition, policy, repeat).write_text(json.dumps(batch))
 
 
 def write_development_phase(context):
