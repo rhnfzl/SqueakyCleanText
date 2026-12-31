@@ -544,7 +544,8 @@ class TextCleanerTest(unittest.TestCase):
             models = {'ENGLISH': shared_model, 'MULTILINGUAL': shared_model,
                       'FRENCH': shared_model}
             ner2 = GeneralNER(TextCleanerConfig(ner_device='cpu', ner_models=models,
-                                                ner_model_revisions=dict.fromkeys(models, TEST_NER_REVISIONS['ENGLISH'])))
+                                                ner_model_revisions=dict.fromkeys(models, TEST_NER_REVISIONS['ENGLISH']),
+                                                onnx_intra_op_threads=1))
             ner2._ensure_loaded('FRENCH')
             ner2._ensure_loaded('MULTILINGUAL')
             self.assertIs(ner2._loaded_models['FRENCH'].pipeline,
@@ -579,6 +580,7 @@ class TextCleanerTest(unittest.TestCase):
         cfg = TextCleanerConfig(
             check_ner_process=True,
             ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+            onnx_intra_op_threads=1,
             ner_ensemble_default_keys=('MULTILINGUAL',),
         )
         sx = TextCleaner(cfg=cfg)
@@ -593,6 +595,7 @@ class TextCleanerTest(unittest.TestCase):
         cfg = TextCleanerConfig(
             check_ner_process=True,
             ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+            onnx_intra_op_threads=1,
         )
         sx = TextCleaner(cfg=cfg)
 
@@ -620,6 +623,7 @@ class TextCleanerTest(unittest.TestCase):
         cfg = TextCleanerConfig(
             check_ner_process=True,
             ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+            onnx_intra_op_threads=1,
         )
         sx = TextCleaner(cfg=cfg)
         lm_text, stat_text, lang = sx.process(TEST_TEXT)
@@ -681,6 +685,7 @@ class TextCleanerTest(unittest.TestCase):
         cfg = TextCleanerConfig(
             check_ner_process=True,
             ner_models=TEST_NER_MODELS, ner_model_revisions=TEST_NER_REVISIONS,
+            onnx_intra_op_threads=1,
         )
 
         texts = [
