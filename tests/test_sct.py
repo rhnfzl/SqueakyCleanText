@@ -62,6 +62,23 @@ def _emails(letter):
     return st.builds("{}{}{}.{}".format, local, separator, host, tld | punycode).filter(constants.EMAIL_REGEX.fullmatch)
 
 
+def _urls(letter):
+    """URLs built from parts, for the same reason as the addresses above."""
+    run = st.text(letter, min_size=1, max_size=6)
+    scheme = st.sampled_from(["https://", "http://", "ftp://", "HTTPS://", "www.", "www12."])
+    user = st.just("") | st.builds("{}{}@".format, run, st.just("") | run.map(":{}!".format))
+    label = st.lists(run, min_size=1, max_size=3).map("-".join)
+    tld = st.text(letter.filter(str.isalpha), min_size=2, max_size=6)
+    punycode = st.text(st.sampled_from("abz019-"), max_size=6).map("xn--{}a".format)
+    name = st.builds("{}.{}".format, st.lists(label, min_size=1, max_size=4).map(".".join), tld | punycode)
+    host = name | name | st.sampled_from(["localhost", "192.168.1.10", "[::1]", "[2001:db8::7]"])
+    part = run | st.sampled_from([*"-._~:/?#@!$&'*+,;=%", "(a)b", "[0]=", "{(x)}/"])
+    path = st.builds("{}{}{}".format, st.sampled_from("/?#"), st.lists(part, max_size=6).map("".join), letter)
+    port = st.sampled_from(["", ":80", ":65535"])
+    end = st.builds("{}{}".format, port, st.just("") | path) | path.map(".{}".format)  # "example.com./a"
+    return st.builds("{}{}{}{}".format, scheme, user, host, end)
+
+
 class TextCleanerTest(unittest.TestCase):
 
     @classmethod
@@ -128,8 +145,12 @@ class TextCleanerTest(unittest.TestCase):
         self.assertEqual("", contact.numbers_regex().sub("", rx))
 
     @settings(deadline=None)
-    @given(from_regex(constants.URL_REGEX, fullmatch=True))
+    @given(_urls(PLAIN) | _urls(WIDE).filter(constants.URL_REGEX.fullmatch))
+    # Shapes the generator does not reach: a look-alike character in the host, a long host.
+    @example("https://exam\u2571ple.com/a?token=1")
+    @example("https://" + "a" * 100 + ".com")
     def test_url_regex(self, rx):
+        self.assertIsNotNone(constants.URL_REGEX.fullmatch(rx))
         self.assertNotEqual(rx, constants.URL_REGEX.sub("", rx))
 
     @settings(deadline=None)
