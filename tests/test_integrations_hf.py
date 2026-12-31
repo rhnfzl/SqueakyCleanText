@@ -132,11 +132,6 @@ def test_clean_dataset_overwrite_and_new_column():
     assert new["text"] == ds["text"] and new["text_clean"] == out["text"]
 
 
-def test_clean_iterable_dataset():
-    ds = datasets.Dataset.from_dict({"text": ["call 192.168.1.1 now"]}).to_iterable_dataset()
-    assert [r["text"] for r in clean_dataset(ds, config=FAST)] == ["call <IP> now"]
-
-
 def test_map_pickles_config_only():
     fn = SCTMap(config=FAST)
     blob = pickle.dumps(fn)

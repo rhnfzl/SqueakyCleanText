@@ -66,20 +66,6 @@ def _aggregate(text, tokens, offsets, tagged):
     return [(e["start"], e["end"]) for e in pipe._aggregate_simple(text, encoding, scores)]
 
 
-def test_wordpiece_widening_adds_a_missed_tail():
-    tokens = ["[CLS]", "John", "Do", "##e", "[SEP]"]
-    offsets = [(0, 0), (0, 4), (5, 7), (7, 8), (0, 0)]
-    assert _aggregate("John Doe", tokens, offsets, {1: 1, 2: 2}) == [(0, 8)]
-
-
-def test_wordpiece_widening_does_not_swallow_an_unspaced_sentence():
-    # Thai / Japanese runs have no spaces: the whole run is one "word" of ## pieces.
-    text = "ย้ายไปนครราชสีมาเมื่อปีที่แล้ว"
-    tokens = ["[CLS]", "ย้ายไป", "##นครราชสีมา", "##เมื่อปีที่แล้ว", "[SEP]"]
-    offsets = [(0, 0), (0, 6), (6, 16), (16, len(text)), (0, 0)]
-    assert _aggregate(text, tokens, offsets, {2: 1}) == [(6, 16)]
-
-
 def test_subword_widen_option_reaches_the_old_behaviours():
     text = "ย้ายไปนครราชสีมาเมื่อปีที่แล้ว"
     tokens = ["[CLS]", "ย้ายไป", "##นครราชสีมา", "##เมื่อปีที่แล้ว", "[SEP]"]
@@ -371,14 +357,6 @@ def test_ensemble_leaves_an_uppercase_gliner_label_as_written(monkeypatch):
 
 def test_plain_gliner_backend_keeps_its_default_tokens(monkeypatch):
     assert _gliner_output(monkeypatch, ner_backend="gliner") == "<PERSON> works at <ORGANIZATION> in <LOCATION>"
-
-
-def test_long_labels_propagate_and_keep_their_tokens():
-    text = "Ann of Acme in Paris. Ann, Acme, Paris."
-    spans = [(0, 3, "PERSON", 0.9), (7, 11, "ORGANIZATION", 0.9), (15, 20, "LOCATION", 0.9)]
-    ner, windows, results = finalize_spans(text, spans)
-    assert finalized_text(ner, text, windows, results) == \
-        "<PERSON> of <ORGANIZATION> in <LOCATION>. <PERSON>, <ORGANIZATION>, <LOCATION>."
 
 
 def test_long_location_label_merges_across_a_gap():

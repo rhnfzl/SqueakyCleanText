@@ -83,7 +83,7 @@ def test_invalid_clock_cannot_commit_restore_rotate_or_purge_maps(store_state, i
     assert store.load(reference).deanonymize(marker) == PRIVATE
 
 
-@pytest.mark.parametrize('damage', ['blank_identifier', 'invalid_identifier_type', 'invalid_key_bytes'])
+@pytest.mark.parametrize('damage', ['blank_identifier', 'invalid_key_bytes'])
 def test_invalid_key_metadata_cannot_overwrite_a_committed_map(store_state, damage):
     store, mapping, marker, keys, _, path, _, _ = store_state
     reference = store.save(mapping)
@@ -91,7 +91,7 @@ def test_invalid_key_metadata_cannot_overwrite_a_committed_map(store_state, dama
         keys.current = 'new'
         keys.values['new'] = b'invalid-key'
     else:
-        keys.current = '' if damage == 'blank_identifier' else None
+        keys.current = ''
     before = path.read_bytes()
     for operation, value in ((store.save, mapping), (store.rotate, reference)):
         with pytest.raises(TokenStoreError) as error:

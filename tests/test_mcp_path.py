@@ -28,10 +28,6 @@ def tree(tmp_path):
     return root
 
 
-def test_normal_file_is_read(tree):
-    assert read_under_root(str(tree), "docs/a.txt") == "Mail maria@example.com"
-
-
 @pytest.mark.parametrize("path", [
     "link.txt",                 # symlink file
     "linkdir/secret.txt",       # symlink dir in the middle

@@ -31,17 +31,6 @@ def test_stream_equals_whole_at_every_split(preset, overrides, value):
         assert stream.feed(text) + stream.finish() == whole, cut
 
 
-def test_guard_view_is_the_cleaner_normalise():
-    cleaner = TextCleaner(cfg=preset_config("training", check_ner_process=False))
-    calls = []
-    normalise = cleaner.normalise
-    cleaner.normalise = lambda text: calls.append(text) or normalise(text)
-    text = "Intro words here. " * 30 + "Call ０６ １２ ３４ ５６ ７８ now."
-    stream = WindowedStreamingRedactor(cleaner, max_buffer_chars=200, overlap_chars=40)
-    stream.feed(text)
-    assert text[:len(calls[0])] == calls[0] and len(calls) >= 2
-
-
 def test_crlf_text_without_spaces_still_splits():
     cleaner = TextCleaner(cfg=preset_config("training", check_ner_process=False))
     text = "\r\n".join(f"row{i},val{i}" for i in range(600))

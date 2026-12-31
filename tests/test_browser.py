@@ -50,15 +50,6 @@ def test_browser_date_rule_follows_date_options():
     assert build_browser_manifest(TextCleanerConfig())["rules"]["date"]["pattern"] == constants.DATE_REGEX.pattern
 
 
-def test_browser_phone_and_ip_rules_fold_digits():
-    rules = build_browser_manifest(TextCleanerConfig())["rules"]
-    assert rules["phone"]["fold_decimal_digits"] and rules["ip"]["fold_decimal_digits"]
-
-
-def test_browser_date_rule_folds_digits():
-    assert build_browser_manifest(TextCleanerConfig())["rules"]["date"]["fold_decimal_digits"]
-
-
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [

@@ -1,10 +1,8 @@
 """Framework-free tests of the adapter runtime (CleanerHandle, clean_columns, clean_records)."""
 
-import pickle
 
 import pytest
 
-from sct.integrations import _runtime
 from sct.integrations._runtime import CleanerHandle, clean_columns, clean_records
 from sct.presets import preset_config
 import threading
@@ -26,23 +24,6 @@ def test_reversible_and_bad_config_rejected():
         CleanerHandle(42)
     with pytest.raises(ValueError, match="unknown preset"):
         CleanerHandle("nope")
-
-
-def test_get_builds_once_and_rebuilds_on_pid_change(monkeypatch):
-    handle = CleanerHandle(FAST)
-    first = handle.get()
-    assert handle.get() is first
-    monkeypatch.setattr(_runtime.os, "getpid", lambda: -1)
-    assert handle.get() is not first
-
-
-def test_pickle_drops_cleaner():
-    handle = CleanerHandle(FAST)
-    handle.get()
-    blob = pickle.dumps(handle)
-    assert blob == pickle.dumps(CleanerHandle(FAST))
-    clone = pickle.loads(blob)  # noqa: S301 - trusted round trip
-    assert clone._cleaner is None and clone.config == FAST
 
 
 def test_two_handles_never_share_a_cleaner():

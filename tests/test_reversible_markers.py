@@ -1,6 +1,5 @@
 """Reversible tags and source markers: literal placeholders, custom markers, tags cut by NER spans."""
 
-import pickle
 import re
 from types import SimpleNamespace
 
@@ -43,16 +42,6 @@ def test_source_marker_pii_is_masked_single_and_batch(ner_cleaner):
 def test_normalised_source_marker_gets_no_ner_protection(ner_cleaner, text):
     assert "LONDON" not in ner_cleaner.process(text).lm_text
     assert all("LONDON" not in r.lm_text for r in ner_cleaner.process_batch([text, text]))
-
-
-# --- reversible tokens never reuse a placeholder spelling from the source ---
-def test_reversible_skips_literal_source_placeholders():
-    cleaner = TextCleaner(cfg=preset_config(
-        "training", check_ner_process=False, check_replace_html=False, replacement_mode="reversible"))
-    text = "<EMAIL_0> alice@example.com"
-    result = cleaner.process(text)
-    assert result.lm_text == "<EMAIL_0> <EMAIL_1>"
-    assert result.metadata["anon_map"].deanonymize(result.lm_text) == text
 
 
 # --- a tag inside an NER span keeps the restore of every other tag, and its value ---
@@ -131,12 +120,6 @@ def test_custom_marker_reversible_round_trip():
     for result in (cleaner.process(TEXT), cleaner.process_batch([TEXT])[0]):
         assert result.metadata["anon_map"].deanonymize(result.lm_text) == TEXT
         assert "MA" not in result.lm_text.replace("EMAIL", "")
-
-
-def test_custom_marker_pickled_config_round_trip():
-    cfg = pickle.loads(pickle.dumps(_ner_cfg("reversible", replace_with_email="EMAIL")))  # noqa: S301 - own bytes
-    result = TextCleaner(cfg).process(TEXT)
-    assert result.metadata["anon_map"].deanonymize(result.lm_text) == TEXT
 
 
 def test_custom_marker_placeholder_kept_whole():

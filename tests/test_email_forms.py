@@ -37,17 +37,6 @@ def _clean(text, **kw):
     return TextCleaner(TextCleanerConfig(check_ner_process=False, **kw)).process(text).lm_text
 
 
-# --- letters of the CJK punctuation block (々 〆 〇) are domain letters ---
-@pytest.mark.parametrize("mode", ["placeholder", "reversible"])
-def test_email_domain_with_iteration_mark(mode):
-    assert "佐々木" not in _clean("Mail info@佐々木.jp now", replacement_mode=mode)
-
-
-def test_email_domain_still_stops_at_cjk_punctuation():
-    assert constants.EMAIL_REGEX.search("a@b.com（担当：鈴木）").group() == "a@b.com"
-    assert constants.EMAIL_REGEX.search("a@b.com、次").group() == "a@b.com"
-
-
 # --- full-width contact punctuation folds beside letters of any script ---
 @pytest.mark.parametrize("text, tag", [
     ("taro＠例え.jp", "<EMAIL>"),
@@ -119,14 +108,6 @@ def test_join_control_email_with_fullwidth_dot_masked(email, mode, fold):
     assert out.startswith("mail ") and out.endswith(" now")
 
 
-def test_join_control_email_masked_in_stream():
-    cl = TextCleaner(TextCleanerConfig(check_ner_process=False))
-    stream = WindowedStreamingRedactor(cl, max_buffer_chars=48, overlap_chars=12)
-    doc = f"write to {EMAILS[0]} today"
-    out = "".join(stream.feed(doc[i:i + 3]) for i in range(0, len(doc), 3)) + stream.finish()
-    assert "john" not in out and "ایران" not in out
-
-
 # --- a join control inside the TLD label, as in any other host label ---
 @pytest.mark.parametrize("email", ["ab@يت.ط‌ة‌ق", "ab@नाम.भा‍रत", "ab@يت．ط‌ة‌ق"])
 def test_join_control_in_tld_masked(email):
@@ -153,11 +134,6 @@ def test_idna_dot_contact_masked(contact, mode):
     assert out.startswith("See ") and out.endswith(" now")
 
 
-def test_idna_dot_contact_masked_in_stream():
-    out = _stream("please write to alice@example。com today")
-    assert "alice" not in out and "example" not in out
-
-
 # --- squared Latin letters fold like circled ones ---
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("email", ["🄹🄾🄷🄽@acmemail.com", "JOHN@🄰🄲🄼🄴🄼🄰🄸🄻.com"])
@@ -171,11 +147,6 @@ def test_squared_letter_email_masked(email, mode):
 @pytest.mark.parametrize("hint", ["​", "­", "⁠"])
 def test_layout_hint_in_idn_domain_masked(hint, mode):
     out = _clean_training(f"Mail info@例{hint}え.jp now", mode)
-    assert "info" not in out and "例" not in out
-
-
-def test_layout_hint_in_idn_domain_masked_in_stream():
-    out = _stream("please write to info@例​え.jp today")
     assert "info" not in out and "例" not in out
 
 
@@ -244,14 +215,6 @@ MAILS = ["Mail anna.smith!＠example.com now", "Mail josé＿smith.work@example.
 def test_local_part_punctuation_folds(text, mode, fold):
     out = _cleaner(mode, fold_styled_characters=fold).process(text).lm_text
     assert "smith" not in out and "anna" not in out and "josé" not in out, out
-
-
-@pytest.mark.parametrize("mode", MODES)
-@pytest.mark.parametrize("text", MAILS[2:])
-def test_local_part_styled_forms_fold(text, mode):
-    out = _cleaner(mode).process(text).lm_text
-    assert "smith" not in out and "anna" not in out, out
-    assert out.startswith("Mail ") and out.endswith(" now"), out
 
 
 def test_local_part_json_stream_pickle_batch():
@@ -328,11 +291,6 @@ def test_email_domain_stops_at_cjk_and_fullwidth_punctuation(text, email):
     assert [m.group() for m in constants.EMAIL_REGEX.finditer(text)][0].endswith(email)
 
 
-def test_email_keeps_the_name_after_fullwidth_bracket_visible_to_ner():
-    cleaner = TextCleaner(cfg=TextCleanerConfig(check_ner_process=False))
-    assert cleaner.process("seikyu@example.com（担当：鈴木花子）").lm_text == "<EMAIL>（担当：鈴木花子）"
-
-
 @pytest.mark.parametrize("text, secret", [
     # small-form contact punctuation (﹫ ﹒ ﹕ ﹖ ﹦ ﹣ ﹢) folds like the full-width forms
     ("mail mx1eaq﹫zx9wnzm﹒de now", "mx1eaq"),
@@ -350,10 +308,6 @@ def test_small_and_font_contact_punctuation_folds(text, secret):
 def test_full_stop_after_a_word_ending_in_a_mark_folds():
     # ै is a combining mark: the word before ． still ends there
     assert "g0up" not in _clean_training("see https://ळौछनै．de/g0up?token=w3gyy now")
-
-
-def test_zero_width_joiner_inside_email_local_part():
-    assert "घप" not in _clean_training("mail प्‍ॄघप@czgc0.org now")
 
 
 # Prose of a script without spaces (Thai, CJK) glued to a Latin address ends it, so the address

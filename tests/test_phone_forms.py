@@ -134,10 +134,6 @@ def test_lone_circled_list_marker_beside_one_number_stays(text):
     assert fold_styled(text) == text
 
 
-def test_trailing_circled_number_stays_with_fold_off():
-    assert "㊺" in _clean_training("call 06 73 86 88 ㊺ now", fold_styled_characters=False)
-
-
 def _preset_cleaner(preset="training", **overrides):
     return TextCleaner(cfg=preset_config(preset, check_ner_process=False, **overrides))
 

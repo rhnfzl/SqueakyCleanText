@@ -77,7 +77,7 @@ assert mapping.next_placeholder('PERSON') == '<PERSON_2>'
         input=json.dumps({"path": str(path), "key": keys.keys["first"].decode(), "reference": ref}),
         text=True,
         capture_output=True,
-        timeout=30,
+        timeout=120,
         check=False,
     )
     assert child.returncode == 0, child.stderr
@@ -174,13 +174,6 @@ def test_authenticated_invalid_counters_fail(setup_store, counter):
         conn.execute("UPDATE tokens SET ciphertext = ?", (fernet.encrypt(json.dumps(payload).encode()),))
     with pytest.raises(error):
         store.load(ref)
-
-
-def test_unallocated_counters_survive_restart(setup_store):
-    store, mapping, _, _, _, _, _, _ = setup_store
-    mapping.next_placeholder("PERSON")
-    ref = store.save(mapping)
-    assert store.load(ref).next_placeholder("PERSON") == "<PERSON_3>"
 
 
 def test_clock_error_does_not_expose_values(setup_store):

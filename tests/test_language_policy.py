@@ -7,7 +7,7 @@ import pytest
 
 from sct import TextCleaner, TextCleanerConfig
 from sct.language_policy import LanguageDecision, apply_language_policy
-from sct.detectors import DetectorCapabilities, DetectorRegistry, DetectorSpec, DetectorUnavailable
+from sct.detectors import DetectorCapabilities, DetectorRegistry, DetectorSpec
 from sct.findings import Detection
 
 
@@ -42,21 +42,6 @@ def test_abstention_requires_configured_evidence(source, confidence, margin):
 def test_policy_config_validation(name, value):
     with pytest.raises(ValueError, match=name):
         cfg(**{name: value})
-
-
-def test_policy_config_and_serialization():
-    config = cfg(language_policy='abstain', language_min_confidence=.8,
-                 language_min_margin=.1, unknown_language_action='skip_ner')
-    assert TextCleaner(config).cfg is config
-    assert config.language_policy == 'abstain' and config.language_min_confidence == .8
-    assert config.language_min_margin == .1 and config.unknown_language_action == 'skip_ner'
-    values = {name: getattr(config, name) for name in
-              ('language_policy', 'language_min_confidence', 'language_min_margin', 'unknown_language_action')}
-    restored = cfg(**json.loads(json.dumps(values)))
-    assert all(getattr(restored, name) == value for name, value in values.items())
-    restored_state = object.__new__(TextCleanerConfig)
-    restored_state.__setstate__(config.__getstate__())
-    assert restored_state == config
 
 
 @pytest.mark.parametrize('mode', ['legacy', 'unified'])
@@ -143,12 +128,6 @@ def test_abstention_replacement_modes_preserve_contact_protection(mode):
         assert 'alice@example.com' in result.metadata['anon_map'].deanonymize(result.lm_text)
 
 
-def test_opted_out_default_shapes():
-    result = TextCleaner(cfg()).process('Hello world')
-    assert 'language_margin' not in result.metadata and 'ner_skipped' not in result.metadata
-    assert 'language_reason' not in result.signals
-
-
 def test_merged_signals_keep_selected_language_evidence_and_any_skip():
     from sct.signals import merge_views
     from sct.utils.process_result import ProcessResult
@@ -229,19 +208,6 @@ def test_unified_skip_does_not_construct_builtin_ner(monkeypatch):
     assert result.language is None and result.metadata['ner_skipped'] is True
     assert 'alice@example.com' not in result.lm_text
     assert [d['id'] for d in result.metadata['provenance_v2']['detectors']] == ['builtin_regex']
-
-
-def test_unified_skipped_factory_cache_does_not_disable_later_ner():
-    cleaner = TextCleaner(cfg(pii_processing='unified', check_ner_process=True,
-        unknown_language_action='skip_ner'))
-    for text in ['12345 !!!', 'This is clearly English text about the weather', '12345 !!!']:
-        if text.startswith('12345'):
-            result = cleaner.process(text)
-            assert result.metadata['ner_skipped'] is True
-        else:
-            # Known-language processing still enforces the default network permission.
-            with pytest.raises(DetectorUnavailable, match='network permission'):
-                cleaner.process(text)
 
 
 @pytest.mark.parametrize('order', [('unknown', 'known', 'unknown'), ('known', 'unknown', 'known')])

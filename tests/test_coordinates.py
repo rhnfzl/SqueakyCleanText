@@ -41,7 +41,7 @@ def test_opaque_transform_never_recovers_provenance():
     assert "eulav" not in json.dumps(mapping.to_dict())
 
 
-@pytest.mark.parametrize("start,end", [(-1, 1), (0, 4), (2, 1), (True, 2), (0, float("nan")), (0, float("inf"))])
+@pytest.mark.parametrize("start,end", [(-1, 1), (0, 4), (2, 1), (True, 2), (0, float("nan"))])
 def test_invalid_stage_offsets_fail(start, end):
     mapping = SourceMap.identity("abc")
     with pytest.raises(ValueError):

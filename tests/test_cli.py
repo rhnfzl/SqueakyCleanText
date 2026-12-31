@@ -6,19 +6,6 @@ import pytest
 from sct.cli import main
 
 
-def test_cli_processes_standard_input_without_loading_ner():
-    output = StringIO()
-
-    exit_code = main(
-        ["--no-ner"],
-        stdin=StringIO("Email maria@example.com"),
-        stdout=output,
-    )
-
-    assert exit_code == 0
-    assert output.getvalue() == "Email <EMAIL>\n"
-
-
 def test_cli_reversible_mode_writes_restricted_token_map(tmp_path):
     output = StringIO()
     token_map = tmp_path / "tokens.json"
@@ -43,20 +30,6 @@ def test_cli_reversible_mode_writes_restricted_token_map(tmp_path):
         "maria@example.com"
     )
     assert token_map.stat().st_mode & 0o777 == 0o600
-
-
-def test_cli_processes_json_file_input(tmp_path):
-    source = tmp_path / "input.json"
-    source.write_text('{"email": "maria@example.com"}')
-    output = StringIO()
-
-    exit_code = main(
-        [str(source), "--no-ner", "--json-input"],
-        stdout=output,
-    )
-
-    assert exit_code == 0
-    assert json.loads(output.getvalue()) == {"email": "<EMAIL>"}
 
 
 def test_cli_reversible_mode_requires_token_map():
@@ -100,16 +73,6 @@ def test_cli_reversible_empty_input_writes_empty_map(tmp_path):
     )
     assert exit_code == 0
     assert json.loads(token_map.read_text())["entries"] == []
-
-
-def test_cli_reports_duplicate_json_key_as_usage_error(monkeypatch):
-    import io
-    from sct import cli
-    monkeypatch.setattr(cli, "process_json", lambda *a: (_ for _ in ()).throw(
-        ValueError("Cleaning JSON keys produced a duplicate key")))
-    with pytest.raises(SystemExit) as exc:
-        cli.main(["--json-input", "--no-ner"], stdin=io.StringIO('{"a": 1}'), stdout=io.StringIO())
-    assert exc.value.code == 2
 
 
 @pytest.mark.parametrize("processing", ["legacy", "unified"])

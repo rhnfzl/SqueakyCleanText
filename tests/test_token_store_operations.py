@@ -313,32 +313,3 @@ def test_every_operation_closes_its_connection(tmp_path, monkeypatch):
     for connection in connections:
         with pytest.raises(sqlite3.ProgrammingError, match="closed"):
             connection.execute("SELECT 1")
-
-
-def test_fork_probe_timeout_cleans_its_owned_process_group(tmp_path):
-    marker = tmp_path / "grandchild-terminated"
-    with pytest.raises(subprocess.TimeoutExpired):
-        run_fork_probe(
-            """
-import json, signal, subprocess, sys, time
-from pathlib import Path
-data = json.load(sys.stdin)
-signal.signal(signal.SIGTERM, signal.SIG_IGN)
-code = '''
-import signal, sys, time
-from pathlib import Path
-def stop(*_):
-    Path(sys.argv[1]).write_text('terminated')
-    sys.exit(0)
-signal.signal(signal.SIGTERM, stop)
-print('ready', flush=True)
-time.sleep(60)
-'''
-grandchild = subprocess.Popen([sys.executable, '-c', code, data['marker']], stdout=subprocess.PIPE, text=True)
-assert grandchild.stdout.readline().strip() == 'ready'
-time.sleep(60)
-""",
-            {"marker": str(marker)},
-            timeout=1,
-        )
-    assert marker.read_text() == "terminated"

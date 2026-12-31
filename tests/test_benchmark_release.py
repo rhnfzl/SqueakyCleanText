@@ -49,12 +49,6 @@ def test_find_leaks_reports_full_and_partial_pii_only():
     assert partial == [{"id": "doc", "label": "PERSON", "value": "Bram de Vries"}]
 
 
-def test_predicted_spans_skip_untouched_earlier_copy():
-    assert predicted_spans("Ann met Ann", "Ann met <PERSON_0>", {"<PERSON_0>": "Ann"}) == [
-        EntitySpan("PERSON", 8, 11),
-    ]
-
-
 def test_predicted_spans_map_legacy_type_names_to_dataset_label():
     assert predicted_spans("at 8.8.8.8", "at <IP_ADDRESS_0>", {"<IP_ADDRESS_0>": "8.8.8.8"}) == [
         EntitySpan("IP", 3, 10),

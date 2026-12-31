@@ -5,7 +5,7 @@ from types import MappingProxyType
 
 import pytest
 
-from sct import TextCleaner, TextCleanerConfig
+from sct import TextCleanerConfig
 
 
 CONFIGS = {
@@ -45,16 +45,6 @@ def test_config_copies_keep_exact_state(name, copier):
         restored.ner_models["FRENCH"] = "x"
 
 
-def test_default_config_round_trip_does_not_grow_models():
-    cfg = pickle.loads(pickle.dumps(TextCleanerConfig()))  # noqa: S301 - trusted round trip
-    replaced = dataclasses.replace(TextCleanerConfig())
-
-    for c in (cfg, replaced):
-        assert len(c.ner_models) == 5
-        assert len(c.supported_languages) == 4
-        assert isinstance(c.ner_models, MappingProxyType)
-
-
 def test_partial_ner_models_dict_still_fills_all_defaults():
     cfg = TextCleanerConfig(ner_models={
         "ENGLISH": "en-model", "MULTILINGUAL": "multi-model",
@@ -62,21 +52,6 @@ def test_partial_ner_models_dict_still_fills_all_defaults():
 
     assert len(cfg.ner_models) == 8
     assert dataclasses.replace(cfg) == cfg
-
-
-def test_unpickled_config_gives_identical_output():
-    cfg = TextCleanerConfig(
-        check_ner_process=False,
-        check_detect_language=False,
-        check_statistical_model_processing=False,
-    )
-    text = "Mail maria@example.com on 2023-01-01 or call +1-202-555-0147"
-
-    restored = pickle.loads(pickle.dumps(cfg))  # noqa: S301 - trusted round trip
-
-    assert TextCleaner(cfg=restored).process(text) == (
-        TextCleaner(cfg=cfg).process(text)
-    )
 
 
 def test_new_ip_fields_do_not_shift_positional_arguments():

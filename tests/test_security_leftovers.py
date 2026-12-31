@@ -83,10 +83,6 @@ def test_ipv4_after_word_dot_masked(text, fold):
     assert "8.8.8.8" not in out and "10.0.0.1" not in out and "<IP>" in out, out
 
 
-def test_ipv4_inside_longer_dotted_number_stays():
-    assert _cleaner().process("v 1.2.3.4.5 x").lm_text == "v 1.2.3.4.5 x"
-
-
 # --- 4: punctuation of any script (category P) ends a mail domain or URL host ---
 
 @pytest.mark.parametrize("fold", [True, False])

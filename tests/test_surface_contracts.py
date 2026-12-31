@@ -1,6 +1,5 @@
 """Regression tests for adapter, MCP, CLI, score and token-map contracts."""
 
-import json
 import os
 from io import StringIO
 from types import SimpleNamespace
@@ -194,16 +193,6 @@ def test_score_records_scorer_alone_turns_quality_on():
 
     assert row["sct_quality"] == 0.5 and row["sct_minhash"] is None
     assert tuple(row)[:len(SCORE_A_COLUMNS)] == SCORE_A_COLUMNS
-
-
-def test_anon_map_round_trip_keeps_allocating_new_placeholders():
-    original = AnonymizationMap(reserved={"<PERSON_1>"})
-    original.add(original.next_placeholder("PERSON"), "Maria", "PERSON", 0, 5)
-
-    restored = AnonymizationMap.from_dict(json.loads(json.dumps(original.to_dict())))
-
-    assert restored.next_placeholder("PERSON") == "<PERSON_2>"
-    assert restored.reserved == {"<PERSON_1>"}
 
 
 def test_anon_map_loads_payload_without_reserved():

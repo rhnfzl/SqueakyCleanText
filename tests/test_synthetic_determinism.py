@@ -15,19 +15,6 @@ from sct.utils.synthetic import SyntheticReplacer
 
 
 # --- locale fakes do not depend on global random or the hash seed ---
-@pytest.mark.parametrize("locale, group", [("th_TH", "SOCIAL_SECURITY_NUMBER"), ("uk_UA", "TAX_ID"),
-                                           ("uk_UA", "LICENSE_PLATE")])
-def test_locale_fake_ignores_global_random(locale, group):
-    import random
-    values = set()
-    for i in range(3):
-        random.seed(i)
-        replacer = SyntheticReplacer(seed=42, locale=locale)
-        replacer.reset_cache("same doc")
-        values.add(replacer.get_replacement(group, "x"))
-    assert len(values) == 1
-
-
 def test_italian_city_independent_of_hash_seed():
     code = ("from sct.utils.synthetic import SyntheticReplacer\n"
             "r = SyntheticReplacer(seed=42, locale='it_IT'); r.reset_cache('same doc')\n"

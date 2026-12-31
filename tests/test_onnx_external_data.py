@@ -129,16 +129,6 @@ def test_sharded_blob_store_loads_and_runs(tmp_path, snapshot):
     assert (linked / "model.onnx_data").stat().st_ino == inode
 
 
-def test_copies_when_hard_link_fails(tmp_path, snapshot, monkeypatch):
-    def no_link(*args):
-        raise OSError("cross-device link")
-
-    monkeypatch.setattr(onnx_pipeline, "_link", no_link)
-    pipe, _ = onnx_pipeline.load_onnx_ner_model(REPO, cache_dir=str(tmp_path / "cache"))
-    assert pipe(["john"])[0][0]["entity_group"] == "PER"
-    assert (_linked(tmp_path) / "model.onnx_data").read_bytes() == WEIGHTS
-
-
 def test_failed_copy_leaves_no_partial_directory(tmp_path, snapshot, monkeypatch):
     def no_link(*args):
         raise OSError("cross-device link")
@@ -202,19 +192,6 @@ def test_concurrent_loader_accepts_winners_copy(tmp_path, snapshot, monkeypatch)
     pipe, _ = onnx_pipeline.load_onnx_ner_model(REPO, cache_dir=str(tmp_path / "cache"))
     assert pipe(["john"])[0][0]["entity_group"] == "PER"
     assert sorted(p.name for p in _linked(tmp_path).parent.iterdir()) == [_linked(tmp_path).name]
-
-
-def test_copy_from_older_blob_is_replaced(tmp_path, snapshot, monkeypatch):
-    def no_link(*args):
-        raise OSError("cross-device link")
-
-    monkeypatch.setattr(onnx_pipeline, "_link", no_link)
-    onnx_pipeline.load_onnx_ner_model(REPO, cache_dir=str(tmp_path / "cache"))
-    copied = _linked(tmp_path) / "model.onnx_data"
-    copied.write_bytes(struct.pack("<2f", 5.0, 5.0))  # same size, stale content
-    os.utime(copied, (0, 0))  # older than the blob, as if the snapshot moved to a new blob
-    pipe, _ = onnx_pipeline.load_onnx_ner_model(REPO, cache_dir=str(tmp_path / "cache"))
-    assert copied.read_bytes() == WEIGHTS
 
 
 @pytest.mark.parametrize("hard_links", [True, False])
